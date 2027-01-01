@@ -1,0 +1,143 @@
+import { GameMode, RankEntry, SaveData, SkinId, SKINS } from './types';
+
+const STORAGE_KEY = 'sakura_collector_save_v2';
+
+const DEFAULT_SAVE: SaveData = {
+  highScores: {
+    NORMAL: 0,
+    ENDLESS: 0,
+    STORM: 0,
+  },
+  rankings: {
+    NORMAL: [],
+    ENDLESS: [],
+    STORM: [],
+  },
+  totalPetals: 0,
+  unlockedSkins: ['CLASSIC'],
+  selectedSkin: 'CLASSIC',
+  selectedMode: 'NORMAL',
+  controlMode: 'BUTTONS',
+  isMuted: false,
+};
+
+export function loadSaveData(): SaveData {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return structuredClone(DEFAULT_SAVE);
+    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const merged: SaveData = {
+      highScores: {
+        NORMAL: parsed.highScores?.NORMAL ?? 0,
+        ENDLESS: parsed.highScores?.ENDLESS ?? 0,
+        STORM: parsed.highScores?.STORM ?? 0,
+      },
+      rankings: {
+        NORMAL: Array.isArray(parsed.rankings?.NORMAL) ? parsed.rankings!.NORMAL : [],
+        ENDLESS: Array.isArray(parsed.rankings?.ENDLESS) ? parsed.rankings!.ENDLESS : [],
+        STORM: Array.isArray(parsed.rankings?.STORM) ? parsed.rankings!.STORM : [],
+      },
+      totalPetals: typeof parsed.totalPetals === 'number' ? parsed.totalPetals : 0,
+      unlockedSkins: Array.isArray(parsed.unlockedSkins) && parsed.unlockedSkins.length > 0
+        ? Array.from(new Set<SkinId>(['CLASSIC', ...parsed.unlockedSkins]))
+        : ['CLASSIC'],
+      selectedSkin: parsed.selectedSkin ?? 'CLASSIC',
+      selectedMode: parsed.selectedMode ?? 'NORMAL',
+      controlMode: parsed.controlMode ?? 'BUTTONS',
+      isMuted: Boolean(parsed.isMuted),
+    };
+    return merged;
+  } catch {
+    return structuredClone(DEFAULT_SAVE);
+  }
+}
+
+export function persistSaveData(data: SaveData): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore quota or private-mode errors
+  }
+}
+
+export function recordGameResult(
+  current: SaveData,
+  params: {
+    mode: GameMode;
+    score: number;
+    petalsCollected: number;
+    maxCombo: number;
+    skin: SkinId;
+    durationSec: number;
+    waveReached?: number;
+  }
+): {
+  nextSave: SaveData;
+  isNewRecord: boolean;
+  newlyUnlockedSkins: SkinId[];
+  rankPosition: number | null;
+} {
+  const { mode, score, petalsCollected, maxCombo, skin, durationSec, waveReached } = params;
+  const prevBest = current.highScores[mode] ?? 0;
+  const isNewRecord = score > prevBest && score > 0;
+  const nextTotalPetals = current.totalPetals + petalsCollected;
+
+  const nextHighScores: Record<GameMode, number> = {
+    ...current.highScores,
+    [mode]: Math.max(prevBest, score),
+  };
+
+  const entry: RankEntry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    score,
+    maxCombo,
+    skin,
+    date: new Date().toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }),
+    durationSec,
+    waveReached: mode === 'ENDLESS' ? waveReached : undefined,
+  };
+
+  const existingList = current.rankings[mode] ?? [];
+  const nextList = score > 0
+    ? [...existingList, entry].sort((a, b) => b.score - a.score).slice(0, 5)
+    : existingList;
+
+  const rankIndex = nextList.findIndex((r) => r.id === entry.id);
+  const rankPosition = rankIndex >= 0 ? rankIndex + 1 : null;
+
+  const bestScoreAny = Math.max(
+    nextHighScores.NORMAL,
+    nextHighScores.ENDLESS,
+    nextHighScores.STORM,
+    score
+  );
+
+  const newlyUnlockedSkins: SkinId[] = [];
+  const nextUnlocked = new Set<SkinId>(current.unlockedSkins);
+  for (const s of SKINS) {
+    if (!nextUnlocked.has(s.id) && s.checkUnlock({ totalPetals: nextTotalPetals, bestScoreAny })) {
+      nextUnlocked.add(s.id);
+      newlyUnlockedSkins.push(s.id);
+    }
+  }
+
+  const nextSave: SaveData = {
+    ...current,
+    highScores: nextHighScores,
+    rankings: {
+      ...current.rankings,
+      [mode]: nextList,
+    },
+    totalPetals: nextTotalPetals,
+    unlockedSkins: Array.from(nextUnlocked),
+  };
+
+  persistSaveData(nextSave);
+
+  return {
+    nextSave,
+    isNewRecord,
+    newlyUnlockedSkins,
+    rankPosition,
+  };
+}
