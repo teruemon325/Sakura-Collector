@@ -495,3 +495,17 @@ test('a damaged save still opens, keeping what is sound', () => {
   assert.deepEqual(loadSaveData().highScores, oldSave.highScores);
   store.clear();
 });
+
+test('releases are listed newest first with real dates', async () => {
+  const { RELEASES, CURRENT, releaseDay } = await vite.ssrLoadModule('/src/game/version.ts');
+  const size = (version) => version.split('.').map(Number).reduce((sum, part, i) => sum + part * 1000 ** (2 - i), 0);
+  assert.equal(CURRENT, RELEASES[0]);
+  RELEASES.forEach(({ version, date, notes }, i) => {
+    assert.match(version, /^\d+\.\d+(\.\d+)?$/);
+    assert.equal(new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10), date);
+    assert.ok(notes.length);
+    const older = RELEASES[i + 1];
+    if (older) assert.ok(size(version) > size(older.version) && date >= older.date);
+  });
+  assert.equal(releaseDay('2027-01-01'), '2027年1月1日');
+});

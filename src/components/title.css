@@ -543,3 +543,9 @@ li .user-form { flex-basis: 100%; padding: 8px 4px 4px; border-top: 1px dashed #
 .juice .pay { margin-top: 0; }
 .juice p b { display: block; color: #b21d55; }
 .visitor-grid small { font-size: 10px; color: #a04b0b; }
+
+.version { position: absolute; right: max(8px, env(safe-area-inset-right)); bottom: 2px; font-size: 10px; line-height: 1.2; color: #4b3a5c; text-shadow: 0 0 3px #fff, 0 0 3px #fff; pointer-events: none; }
+.releases { margin-top: 16px; padding-top: 10px; border-top: 1px dashed #e2c4d3; font-size: 12px; color: #6b5b78; }
+.releases h3 { font-size: 13px; }
+.releases div { margin-top: 5px; }
+.releases time { margin-left: 8px; }

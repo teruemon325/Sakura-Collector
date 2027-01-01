@@ -14,6 +14,7 @@ import type { DyePart, InkId } from '../game/products';
 import type { VisitorId } from '../game/visitors';
 import { AccessoryId, CareId, careOffer, DecorId, ResearchId, VarietyId } from '../game/garden';
 import { TreePanel, TreeTab } from './SakuraTree';
+import { CURRENT, releaseDay, RELEASES } from '../game/version';
 import garden from '../assets/images/garden.webp';
 import portrait from '../assets/images/garden-tall.webp';
 import logo from '../assets/images/title.webp';
@@ -111,6 +112,15 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
               <button aria-pressed={save.vibration} onClick={onVibration}><Smartphone size={18} />振動 {save.vibration ? 'オン' : 'オフ'}</button>
             </div>}
             <p>PCでは ← → で移動、Space でジャンプ、Shift でダッシュ、P で一時停止。</p>
+            <section className="releases">
+              <h3>更新履歴</h3>
+              {RELEASES.map(({ version, date, notes }) => (
+                <div key={version}>
+                  <b>Ver. {version}</b><time dateTime={date}>{releaseDay(date)}</time>
+                  <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
+                </div>
+              ))}
+            </section>
           </>}
           {panel === 'tree' && <TreePanel save={save} startTab={startTab} onCare={onCare} onResearch={onResearch} onGraft={onGraft}
             onJuice={onJuice} onInkShelf={() => { setShelf('ink'); onPanel('shop'); }} />}
@@ -205,6 +215,7 @@ export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...acti
           </nav>
         </div>
       </div>
+      <small className="version">Ver. {CURRENT.version}（{releaseDay(CURRENT.date)}）</small>
       {panel && <GardenMenu panel={panel} save={save} {...actions} onPanel={openPanel} onClose={() => openPanel(null)} />}
     </main>
   );
