@@ -195,3 +195,16 @@ test('the tree grows at the planned totals', () => {
   assert.deepEqual(getTreeGrowth(99, 300).newGuests.map((g) => g.name), ['ちょうちょ']);
   assert.equal(getTreeGrowth(100, 120).newStage, null);
 });
+
+test('the title theme loops on the in-game scale and never leaves a long silence', async () => {
+  const { titleNotesAt, TITLE_STEPS } = await vite.ssrLoadModule('/src/game/titleMusic.ts');
+  assert.deepEqual(titleNotesAt(0), titleNotesAt(TITLE_STEPS));
+  for (let step = 0; step < TITLE_STEPS; step++) {
+    const notes = titleNotesAt(step);
+    if (step % 2 === 0) assert.ok(notes.length > 0);
+    for (const { frequency } of notes.filter((n) => n.bell)) {
+      const pitch = Math.round(69 + 12 * Math.log2(frequency / 440)) % 12;
+      assert.ok([0, 2, 4, 7, 9].includes(pitch));
+    }
+  }
+});

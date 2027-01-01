@@ -1,5 +1,9 @@
 // Web Audio API synthesized audio manager with adaptive Sakura Fever BGM and combo chimes
 
+import { TITLE_STEP_SECONDS, titleNotesAt } from './titleMusic';
+
+// Level with the quiet in-game music.
+const TITLE_VOLUME = 0.35;
 const PENTATONIC_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
 
 export class AudioManager {
@@ -9,6 +13,8 @@ export class AudioManager {
   private isFeverMode: boolean = false;
   private isPaused: boolean = false;
   private bgmStep: number = 0;
+  private titleTimer: number | null = null;
+  private titleOut: GainNode | null = null;
 
   init() {
     if (!this.ctx) {
@@ -25,6 +31,7 @@ export class AudioManager {
   setMuted(muted: boolean) {
     this.isMuted = muted;
     if (muted) {
+      this.stopTitleBGM();
       this.stopBGM();
     }
   }
@@ -159,6 +166,66 @@ export class AudioManager {
     [523.25, 392.0, 329.63, 261.63].forEach((f, i) => {
       window.setTimeout(() => this.playTone(f, 'sine', 0.5, 0.09), i * 140);
     });
+  }
+
+  /** Browsers allow sound only after the first tap or key press creates the context. */
+  get unlocked() {
+    return this.ctx !== null;
+  }
+
+  /** Music-box theme of the title screen. Notes are booked ahead on the audio clock for steady timing. */
+  startTitleBGM() {
+    if (this.isMuted || this.titleTimer !== null) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const out = ctx.createGain();
+    out.gain.value = TITLE_VOLUME;
+    out.connect(ctx.destination);
+    this.titleOut = out;
+    let step = 0;
+    let next = ctx.currentTime + 0.25;
+    const book = () => {
+      // After a stall, carry on from now instead of playing the missed notes at once.
+      if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+      while (next < ctx.currentTime + 0.5) {
+        for (const { frequency, volume, seconds, bell } of titleNotesAt(step)) {
+          this.pluck(ctx, out, frequency, volume, next, seconds);
+          if (bell) this.pluck(ctx, out, frequency * 4, volume * 0.16, next, 0.35);
+        }
+        step++;
+        next += TITLE_STEP_SECONDS;
+      }
+    };
+    book();
+    this.titleTimer = window.setInterval(book, 120);
+  }
+
+  stopTitleBGM() {
+    if (this.titleTimer === null) return;
+    clearInterval(this.titleTimer);
+    this.titleTimer = null;
+    const out = this.titleOut;
+    this.titleOut = null;
+    if (!out || !this.ctx) return;
+    // A short fade also silences the notes already booked.
+    const now = this.ctx.currentTime;
+    out.gain.setValueAtTime(TITLE_VOLUME, now);
+    out.gain.linearRampToValueAtTime(0, now + 0.3);
+    window.setTimeout(() => out.disconnect(), 500);
+  }
+
+  private pluck(ctx: AudioContext, out: AudioNode, frequency: number, volume: number, at: number, seconds: number) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = frequency;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(volume, at + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0004, at + seconds);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(at);
+    osc.stop(at + seconds);
   }
 
   startBGM() {

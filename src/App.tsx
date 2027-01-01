@@ -171,6 +171,28 @@ export default function App() {
     return () => window.removeEventListener('pagehide', bankRound);
   }, [bankRound]);
 
+  // Title theme: starts with the first touch, rests while the tab is hidden
+  useEffect(() => {
+    if (gameState !== 'START' || saveData.isMuted) return;
+    const play = () => {
+      // The tap on スタート also lands here; by then the round has begun.
+      if (gameStateRef.current === 'START' && !document.hidden) audioManager.startTitleBGM();
+    };
+    const onVisibility = () => {
+      if (document.hidden) audioManager.stopTitleBGM();
+      else if (audioManager.unlocked) play();
+    };
+    const gestures = ['touchend', 'click', 'keydown'] as const;
+    gestures.forEach((name) => window.addEventListener(name, play));
+    document.addEventListener('visibilitychange', onVisibility);
+    if (audioManager.unlocked) play();
+    return () => {
+      gestures.forEach((name) => window.removeEventListener(name, play));
+      document.removeEventListener('visibilitychange', onVisibility);
+      audioManager.stopTitleBGM();
+    };
+  }, [gameState, saveData.isMuted]);
+
   // Initialize game engine & animation loop
   useEffect(() => {
     const engine = new SakuraGameEngine({
@@ -380,6 +402,7 @@ export default function App() {
   const toggleMute = () => {
     const nextMuted = !saveData.isMuted;
     audioManager.setMuted(nextMuted);
+    if (!nextMuted) audioManager.init();
     if (!nextMuted && gameState === 'PLAYING') {
       audioManager.startBGM();
     }
