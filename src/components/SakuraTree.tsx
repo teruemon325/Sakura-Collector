@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { getTreeGrowth, getTreeProgress, getTreeRings, TREE_HEIGHT, TREE_STAGES, TREE_WIDTH, TreePainter } from '../game/tree';
-import { CareId, careOffer, CARES, GardenState, getCare, getVariety, ResearchId, toolLevel, toolName, treeStage, VarietyId } from '../game/garden';
-import { getSkinById, SaveData } from '../game/types';
+import { robotSkin, CareId, careOffer, CARES, GardenState, getCare, getVariety, ResearchId, toolLevel, toolName, treeStage, VarietyId } from '../game/garden';
+import { SaveData } from '../game/types';
 import { VISITORS, VisitorId } from '../game/visitors';
 import { CareIcon, PayButton, Petals } from './Shop';
 import { Lab } from './Lab';
@@ -58,7 +58,7 @@ export function TreeCanvas({ garden, visitors, care = null }: TreeCanvasProps) {
   }, [painter, growth, variety, visitors, placed]);
 
   useEffect(() => {
-    if (care) painter?.playCare(care.id, getSkinById(care.save.selectedSkin), care.save.garden.wearing);
+    if (care) painter?.playCare(care.id, robotSkin(care.save), care.save.garden.wearing);
   }, [painter, care]);
   return <canvas ref={ref} className="tree-canvas" role="img" aria-label={`桜の木：${getTreeProgress(growth).stage.name}`} />;
 }
@@ -92,12 +92,14 @@ interface TreePanelProps {
   onCare: (id: CareId) => void;
   onResearch: (id: ResearchId) => void;
   onGraft: (id: VarietyId) => void;
+  onJuice: (id: VisitorId) => void;
+  onInkShelf: () => void;
   startTab: TreeTab;
 }
 
 export type TreeTab = 'tree' | 'lab' | 'book';
 
-export function TreePanel({ save, onCare, onResearch, onGraft, startTab }: TreePanelProps) {
+export function TreePanel({ save, onCare, onResearch, onGraft, onJuice, onInkShelf, startTab }: TreePanelProps) {
   const [tab, setTab] = useState<TreeTab>(startTab);
   const { visitors } = save;
   return (
@@ -110,8 +112,8 @@ export function TreePanel({ save, onCare, onResearch, onGraft, startTab }: TreeP
         </button>
       </div>
       {tab === 'tree' && <TreeView save={save} onCare={onCare} />}
-      {tab === 'lab' && <Lab save={save} onResearch={onResearch} onGraft={(id) => { onGraft(id); setTab('tree'); }} />}
-      {tab === 'book' && <VisitorBook log={visitors} />}
+      {tab === 'lab' && <Lab save={save} onResearch={onResearch} onGraft={(id) => { onGraft(id); setTab('tree'); }} onProduct={(id) => (id === 'JUICE' ? setTab('book') : onInkShelf())} />}
+      {tab === 'book' && <VisitorBook save={save} onJuice={onJuice} />}
     </>
   );
 }

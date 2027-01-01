@@ -42,7 +42,9 @@ import {
   UpgradeChoice,
 } from './game/types';
 import { bankPetals, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
-import { AccessoryId, applyCare, buyAccessory, buyDecor, buySkin, CareId, DecorId, graft, ResearchId, startResearch, toggleAccessory, toggleDecor, VarietyId } from './game/garden';
+import { AccessoryId, applyCare, buyAccessory, buyDecor, buyInk, CareId, DecorId, graft, ResearchId, serveJuice, startResearch, toggleAccessory, toggleDecor, toggleDye, VarietyId, wearSkin } from './game/garden';
+import type { DyePart, InkId } from './game/products';
+import type { VisitorId } from './game/visitors';
 import { currentUserId, switchUser, userExists } from './game/users';
 import { getPlayerTitle } from './game/playerTitle';
 import { audioManager } from './game/audio';
@@ -264,7 +266,7 @@ export default function App() {
         setGameState('GAMEOVER');
       },
     });
-    engine.setSkin(saveDataRef.current.selectedSkin);
+    engine.setSkin(saveDataRef.current.selectedSkin, saveDataRef.current.garden.dye);
     engine.setAccessory(saveDataRef.current.garden.wearing);
     engineRef.current = engine;
 
@@ -303,9 +305,9 @@ export default function App() {
 
   // Keep engine skin synced when changed in wardrobe
   useEffect(() => {
-    engineRef.current?.setSkin(saveData.selectedSkin);
+    engineRef.current?.setSkin(saveData.selectedSkin, saveData.garden.dye);
     engineRef.current?.setAccessory(saveData.garden.wearing);
-  }, [saveData.selectedSkin, saveData.garden.wearing]);
+  }, [saveData.selectedSkin, saveData.garden.wearing, saveData.garden.dye]);
 
   const startCountdown = useCallback((resume: boolean) => {
     clearCountdownTimers();
@@ -450,7 +452,7 @@ export default function App() {
   /** Put on a skin, buying it first if it is for sale. */
   const handleSelectSkin = (skinId: SkinId) => {
     if (!saveData.unlockedSkins.includes(skinId)) audioManager.playUnlock();
-    updateSave((prev) => (prev.unlockedSkins.includes(skinId) ? { ...prev, selectedSkin: skinId } : buySkin(prev, skinId)));
+    updateSave((prev) => wearSkin(prev, skinId));
   };
 
   const handleCare = (id: CareId) => {
@@ -478,6 +480,18 @@ export default function App() {
     const owned = saveData.garden.accessories.includes(id);
     if (!owned) audioManager.playUnlock();
     updateSave((prev) => (owned ? toggleAccessory(prev, id) : buyAccessory(prev, id)));
+  };
+
+  const handleInk = (id: InkId) => {
+    audioManager.playUnlock();
+    updateSave((prev) => buyInk(prev, id));
+  };
+
+  const handleDye = (part: DyePart, id: InkId) => updateSave((prev) => toggleDye(prev, part, id));
+
+  const handleJuice = (id: VisitorId) => {
+    audioManager.playPowerup();
+    updateSave((prev) => serveJuice(prev, id));
   };
 
   const handleSelectControlMode = (controlMode: ControlMode) => {
@@ -530,6 +544,9 @@ export default function App() {
       onGraft={handleGraft}
       onDecor={handleDecor}
       onAccessory={handleAccessory}
+      onInk={handleInk}
+      onDye={handleDye}
+      onJuice={handleJuice}
       onMute={toggleMute}
       onVibration={toggleVibration}
       onStart={() => startGame()}

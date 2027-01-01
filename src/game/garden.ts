@@ -1,12 +1,15 @@
 // What petals are spent on: caring for the tree, decorations and the robot's accessories.
-import { getTreeProgress } from './tree';
+import { getTreeProgress, TREE_STAGES } from './tree';
+import { Dye, DyePart, dyeSkin, getInk, InkId, INKS, JUICE_PRICE, ProductId, PRODUCTS } from './products';
+import { friendPoints } from './visitors';
+import type { VisitorId } from './visitors';
 import type { SaveData, SkinId } from './types';
 import { getSkinById } from './types';
 
 export type CareId = 'WATER' | 'FERTILIZER' | 'SOIL' | 'MEDICINE' | 'PRUNE';
-export type VarietyId = 'SOMEI' | 'KAWAZU' | 'SHIDARE' | 'YAE';
-/** A variety to breed, or a care whose tool gets better. */
-export type ResearchId = VarietyId | CareId;
+export type VarietyId = 'SOMEI' | 'KAWAZU' | 'SHIDARE' | 'YAE' | 'GYOIKO' | 'NIJI';
+/** A variety to breed, a product to invent, or a care whose tool gets better. */
+export type ResearchId = VarietyId | ProductId | CareId;
 export type DecorId = 'DANGO' | 'TEA' | 'LANTERNS' | 'KOINOBORI' | 'BRIDGE' | 'PAGODA';
 export type AccessoryId = 'RIBBON' | 'GLASSES' | 'SCARF' | 'STRAW_HAT' | 'WINGS';
 
@@ -60,11 +63,17 @@ export interface GardenState {
   tools: Partial<Record<CareId, number>>;
   /** One research at a time; `left` rounds of play finish it. */
   research: { id: ResearchId; left: number } | null;
+  /** The last discovery, until the next research starts. */
+  found: ResearchId | null;
+  products: ProductId[];
+  inks: InkId[];
+  dye: Dye;
 }
 
 export const newGarden = (growth = 0): GardenState => ({
   growth, wish: 'WATER', softSoil: 0, decor: [], placed: [], accessories: [], wearing: null,
-  varieties: ['SOMEI'], variety: 'SOMEI', tools: {}, research: null,
+  varieties: ['SOMEI'], variety: 'SOMEI', tools: {}, research: null, found: null,
+  products: [], inks: [], dye: { basket: null, body: null },
 });
 
 export interface ShopItem<Id extends string> {
@@ -96,6 +105,8 @@ export const ACCESSORIES: ShopItem<AccessoryId>[] = [
 export interface VarietyDef {
   id: VarietyId;
   name: string;
+  /** Rarity in stars. */
+  stars: number;
   text: string;
   fact: string;
   price: number;
@@ -104,10 +115,12 @@ export interface VarietyDef {
 }
 
 export const VARIETIES: VarietyDef[] = [
-  { id: 'SOMEI', name: '染井吉野', text: '淡いピンクの、おなじみの桜。', fact: '江戸時代の終わりごろから広まりました。接ぎ木で増やすので、日本中の染井吉野は同じ木の分身です。', price: 0, rounds: 0, stage: 0 },
-  { id: 'KAWAZU', name: '河津桜', text: '濃いピンクの、早起きな桜。', fact: '静岡県の河津町で見つかった桜です。2月ごろから咲きはじめ、1か月ほど楽しめます。', price: 600, rounds: 2, stage: 2 },
-  { id: 'SHIDARE', name: 'しだれ桜', text: '花の枝が、滝のように流れる桜。', fact: '枝がやわらかく垂れる桜です。長生きの木が多く、樹齢千年をこえるといわれる名木もあります。', price: 1500, rounds: 3, stage: 3 },
-  { id: 'YAE', name: '八重桜', text: '花びらが何枚も重なった、ふわふわの桜。', fact: '八重桜の「関山」は、1つの花に20〜50枚もの花びらがあります。塩漬けは桜湯に使われます。', price: 2500, rounds: 3, stage: 4 },
+  { id: 'SOMEI', name: '染井吉野', stars: 0, text: '淡いピンクの、おなじみの桜。', fact: '江戸時代の終わりごろから広まりました。接ぎ木で増やすので、日本中の染井吉野は同じ木の分身です。', price: 0, rounds: 0, stage: 0 },
+  { id: 'KAWAZU', name: '河津桜', stars: 1, text: '濃いピンクの、早起きな桜。', fact: '静岡県の河津町で見つかった桜です。2月ごろから咲きはじめ、1か月ほど楽しめます。', price: 600, rounds: 2, stage: 2 },
+  { id: 'SHIDARE', name: 'しだれ桜', stars: 2, text: '花の枝が、滝のように流れる桜。', fact: '枝がやわらかく垂れる桜です。長生きの木が多く、樹齢千年をこえるといわれる名木もあります。', price: 1500, rounds: 3, stage: 3 },
+  { id: 'YAE', name: '八重桜', stars: 2, text: '花びらが何枚も重なった、ふわふわの桜。', fact: '八重桜の「関山」は、1つの花に20〜50枚もの花びらがあります。塩漬けは桜湯に使われます。', price: 2500, rounds: 3, stage: 4 },
+  { id: 'GYOIKO', name: '御衣黄', stars: 3, text: '緑色の花が咲く、めずらしい桜。', fact: '「ぎょいこう」と読む、本当にある桜です。名前は、昔の貴族の着物の色から。咲き進むと、花の中心が赤くなります。', price: 4000, rounds: 3, stage: 5 },
+  { id: 'NIJI', name: '虹色桜', stars: 4, text: 'だれも見たことのない、幻の桜。', fact: 'このゲームの中にだけ咲く桜です。本物の桜の色は、ピンクや白、黄緑など。虹色が咲くのは、カゴロボの研究所だけ！', price: 8000, rounds: 3, stage: 6 },
 ];
 
 export const getVariety = (id: VarietyId) => VARIETIES.find((variety) => variety.id === id)!;
@@ -128,6 +141,8 @@ export function researchPlan(garden: GardenState, id: ResearchId) {
       ? null
       : { name: variety.name, price: variety.price, rounds: variety.rounds, stage: variety.stage };
   }
+  const product = PRODUCTS.find((p) => p.id === id);
+  if (product) return garden.products.includes(product.id) ? null : product;
   const care = getCare(id as CareId);
   const level = toolLevel(garden, care.id);
   if (level >= MAX_TOOL) return null;
@@ -139,11 +154,21 @@ export function researchPlan(garden: GardenState, id: ResearchId) {
   };
 }
 
+/** What the garden still lacks for a research, or null when it can begin. */
+export function researchNeeds(garden: GardenState, id: ResearchId): string | null {
+  const plan = researchPlan(garden, id);
+  if (plan && treeStage(garden) < plan.stage) return `桜の木が「${TREE_STAGES[plan.stage].name}」になると研究できる`;
+  if (id === 'NIJI' && VARIETIES.some((v) => v.id !== 'NIJI' && !garden.varieties.includes(v.id))) {
+    return 'ほかの品種をぜんぶ見つけると研究できる';
+  }
+  return null;
+}
+
 export function startResearch(save: SaveData, id: ResearchId): SaveData {
   const { garden } = save;
   const plan = researchPlan(garden, id);
-  if (!plan || garden.research || save.totalPetals < plan.price || treeStage(garden) < plan.stage) return save;
-  return { ...save, totalPetals: save.totalPetals - plan.price, garden: { ...garden, research: { id, left: plan.rounds } } };
+  if (!plan || garden.research || save.totalPetals < plan.price || researchNeeds(garden, id)) return save;
+  return { ...save, totalPetals: save.totalPetals - plan.price, garden: { ...garden, found: null, research: { id, left: plan.rounds } } };
 }
 
 /** One round of real play. Research never fails; `finished` names the new discovery. */
@@ -154,10 +179,14 @@ export function advanceResearch(garden: GardenState): { garden: GardenState; fin
   const { id } = research;
   const name = researchPlan(garden, id)?.name ?? '';
   const variety = VARIETIES.find((v) => v.id === id);
+  const product = PRODUCTS.find((p) => p.id === id);
+  const done = { ...garden, research: null, found: id };
   return {
     garden: variety
-      ? { ...garden, research: null, varieties: [...garden.varieties, variety.id] }
-      : { ...garden, research: null, tools: { ...garden.tools, [id]: toolLevel(garden, id as CareId) + 1 } },
+      ? { ...done, varieties: [...garden.varieties, variety.id] }
+      : product
+        ? { ...done, products: [...garden.products, product.id] }
+        : { ...done, tools: { ...garden.tools, [id]: toolLevel(garden, id as CareId) + 1 } },
     finished: { id, name },
   };
 }
@@ -165,6 +194,54 @@ export function advanceResearch(garden: GardenState): { garden: GardenState; fin
 /** Graft a known variety onto the tree. Its growth stays as it is. */
 export function graft(save: SaveData, id: VarietyId): SaveData {
   return save.garden.varieties.includes(id) ? { ...save, garden: { ...save.garden, variety: id } } : save;
+}
+
+/** An ink can be made once its tree has bloomed. */
+export const inkReady = (garden: GardenState, id: InkId) =>
+  garden.products.includes('INK') && garden.varieties.includes(getInk(id).variety);
+
+/** A new ink colours the basket at once. */
+export function buyInk(save: SaveData, id: InkId): SaveData {
+  const { garden } = save;
+  const { price } = getInk(id);
+  if (garden.inks.includes(id) || !inkReady(garden, id) || save.totalPetals < price) return save;
+  return {
+    ...save,
+    totalPetals: save.totalPetals - price,
+    garden: { ...garden, inks: [...garden.inks, id], dye: { ...garden.dye, basket: id } },
+  };
+}
+
+/** Dye one part, or wash the same ink off again. */
+export function toggleDye(save: SaveData, part: DyePart, id: InkId): SaveData {
+  const { garden } = save;
+  if (!garden.inks.includes(id)) return save;
+  return { ...save, garden: { ...garden, dye: { ...garden.dye, [part]: garden.dye[part] === id ? null : id } } };
+}
+
+/** The player's robot as it looks now. */
+export const robotSkin = (save: SaveData) => dyeSkin(getSkinById(save.selectedSkin), save.garden.dye);
+
+/** Change clothes. They come in their own colours; the inks stay in the cupboard. */
+export function wearSkin(save: SaveData, id: SkinId): SaveData {
+  if (!save.unlockedSkins.includes(id)) return buySkin(save, id);
+  return { ...save, selectedSkin: id, garden: { ...save.garden, dye: { basket: null, body: null } } };
+}
+
+/** One cup for a guest who is under the tree now, once until the next round. */
+export function serveJuice(save: SaveData, id: VisitorId): SaveData {
+  const { visitors, garden } = save;
+  if (!garden.products.includes('JUICE') || save.totalPetals < JUICE_PRICE) return save;
+  if (!visitors.recent.includes(id) || visitors.served.includes(id) || friendPoints(visitors, id) >= 6) return save;
+  return {
+    ...save,
+    totalPetals: save.totalPetals - JUICE_PRICE,
+    visitors: {
+      ...visitors,
+      treats: { ...visitors.treats, [id]: (visitors.treats[id] ?? 0) + 1 },
+      served: [...visitors.served, id],
+    },
+  };
 }
 
 const pick = <T extends string>(raw: unknown, known: { id: T }[]): T[] =>
@@ -196,8 +273,17 @@ export function readGarden(raw: unknown, totalPetals: number): GardenState {
     variety: varieties.find((id) => id === data.variety) ?? 'SOMEI',
     tools,
     research: null,
+    found: null,
+    products: pick(data.products, PRODUCTS),
+    inks: pick(data.inks, INKS),
+    dye: { basket: null, body: null },
   };
-  const research = [...VARIETIES, ...CARES].find(({ id }) => id === data.research?.id);
+  for (const part of ['basket', 'body'] as const) {
+    garden.dye[part] = garden.inks.find((id) => id === data.dye?.[part]) ?? null;
+  }
+  const topics = [...VARIETIES, ...PRODUCTS, ...CARES];
+  garden.found = topics.find(({ id }) => id === data.found)?.id ?? null;
+  const research = topics.find(({ id }) => id === data.research?.id);
   const plan = research && researchPlan(garden, research.id);
   if (plan) garden.research = { id: research.id, left: Math.max(1, Math.min(plan.rounds, count(data.research?.left))) };
   return garden;
@@ -265,7 +351,8 @@ export function buyAccessory(save: SaveData, id: AccessoryId): SaveData {
 export function buySkin(save: SaveData, id: SkinId): SaveData {
   const { price } = getSkinById(id);
   if (!price || save.unlockedSkins.includes(id) || save.totalPetals < price) return save;
-  return { ...save, totalPetals: save.totalPetals - price, unlockedSkins: [...save.unlockedSkins, id], selectedSkin: id };
+  return { ...save, totalPetals: save.totalPetals - price, unlockedSkins: [...save.unlockedSkins, id], selectedSkin: id,
+    garden: { ...save.garden, dye: { basket: null, body: null } } };
 }
 
 export function toggleDecor(save: SaveData, id: DecorId): SaveData {

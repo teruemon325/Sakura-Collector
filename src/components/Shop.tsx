@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Lock } from 'lucide-react';
-import { ACCESSORIES, AccessoryId, DecorId, DECORS, treeStage } from '../game/garden';
-import { drawCareTool, drawDecor } from '../game/gardenArt';
+import { ACCESSORIES, AccessoryId, DecorId, DECORS, getVariety, inkReady, robotSkin, treeStage } from '../game/garden';
+import { dyeSkin, DyePart, getInk, InkId, INKS, ProductId } from '../game/products';
+import { drawCareTool, drawDecor, drawProduct } from '../game/gardenArt';
 import type { CareId } from '../game/garden';
 import { drawVisitor } from '../game/drawVisitor';
 import { TREE_STAGES } from '../game/tree';
-import { getSkinById, SaveData, SkinId, SKINS } from '../game/types';
+import { SaveData, SkinId, SKINS } from '../game/types';
 import { Blossom } from './TitleScreen';
 import { RobotPreview } from './RobotPreview';
 
@@ -32,6 +33,11 @@ export function CareIcon({ id, size }: { id: CareId; size: number }) {
   return <Art size={size} deps={[id]} draw={(ctx) => { ctx.translate(48, 50); ctx.scale(1.9, 1.9); drawCareTool(ctx, id); }} />;
 }
 
+export function ProductIcon({ id, size, ink }: { id: ProductId; size: number; ink?: InkId }) {
+  const colour = ink && (ink === 'NIJI' ? 'rainbow' : getInk(ink).strong[0]);
+  return <Art size={size} deps={[id, colour]} draw={(ctx) => { ctx.translate(50, 50); ctx.scale(1.9, 1.9); drawProduct(ctx, id, colour); }} />;
+}
+
 function DecorIcon({ id, size }: { id: DecorId; size: number }) {
   const [scale, x, y] = DECOR_FIT[id];
   return <Art size={size} deps={[id]} draw={(ctx) => { ctx.translate(x, y); ctx.scale(scale, scale); drawDecor(ctx, id, 1000, false); }} />;
@@ -53,14 +59,17 @@ export function PayButton({ price, have, verb, onPay }: { price: number; have: n
   );
 }
 
-const SHELVES = { decor: 'お花見の飾り', accessory: 'ロボの小物', skin: 'きせかえ' } as const;
-type Shelf = keyof typeof SHELVES;
+const SHELVES = { decor: '飾り', accessory: '小物', skin: 'きせかえ', ink: 'インク' } as const;
+export type Shelf = keyof typeof SHELVES;
 
 interface ShopProps {
   save: SaveData;
   onDecor: (id: DecorId) => void;
   onAccessory: (id: AccessoryId) => void;
   onSkin: (id: SkinId) => void;
+  onInk: (id: InkId) => void;
+  onDye: (part: DyePart, id: InkId) => void;
+  startShelf: Shelf;
 }
 
 interface Goods {
@@ -76,14 +85,18 @@ interface Goods {
   act: () => void;
   on: string;
   off: string;
+  /** Another picture for the big card. */
+  show?: React.ReactNode;
+  /** Replaces the single button of owned goods. */
+  controls?: React.ReactNode;
 }
 
-export function Shop({ save, onDecor, onAccessory, onSkin }: ShopProps) {
-  const [shelf, setShelf] = useState<Shelf>('decor');
-  const [chosen, setChosen] = useState<Record<Shelf, string>>({ decor: 'DANGO', accessory: 'RIBBON', skin: save.selectedSkin });
+export function Shop({ save, onDecor, onAccessory, onSkin, onInk, onDye, startShelf }: ShopProps) {
   const { garden } = save;
+  const [shelf, setShelf] = useState<Shelf>(startShelf);
+  const [chosen, setChosen] = useState<Record<Shelf, string>>({ decor: 'DANGO', accessory: 'RIBBON', skin: save.selectedSkin, ink: garden.inks[garden.inks.length - 1] ?? 'SAKURA' });
   const stage = treeStage(garden);
-  const robot = getSkinById(save.selectedSkin);
+  const robot = robotSkin(save);
   const waits = (at: number) => (stage < at ? `桜の木が「${TREE_STAGES[at].name}」になると入荷` : null);
 
   const goods: Goods[] = shelf === 'decor'
@@ -96,6 +109,29 @@ export function Shop({ save, onDecor, onAccessory, onSkin }: ShopProps) {
         ...item, owned: garden.accessories.includes(item.id), using: garden.wearing === item.id, locked: waits(item.stage),
         art: (size) => <RobotPreview skin={robot} accessory={item.id} size={size} fill={0.3} />, act: () => onAccessory(item.id), on: '身につける', off: 'はずす',
       }))
+      : shelf === 'ink'
+        ? INKS.map(({ id, name, variety, price }) => {
+          const { dye } = garden;
+          const owned = garden.inks.includes(id);
+          const flower = getVariety(variety).name;
+          return {
+            id, name, price, owned, using: dye.basket === id || dye.body === id,
+            text: `${flower}から生まれた色。${owned ? '' : 'カゴとロボを、何度でもそめ直せるよ。'}`,
+            locked: inkReady(garden, id) ? null
+              : garden.products.includes('INK') ? `研究所で「${flower}」を見つけると入荷` : '研究所で「桜のインク」を発明すると入荷',
+            art: (size) => <ProductIcon id="INK" size={size} ink={id} />, act: () => onInk(id), on: '', off: '',
+            show: <RobotPreview skin={owned ? robot : dyeSkin(robot, { ...dye, basket: id })} accessory={garden.wearing} size={96} fill={0.4} />,
+            controls: (
+              <div className="dye-buttons">
+                {([['basket', 'カゴ'], ['body', 'ロボ']] as const).map(([part, label]) => (
+                  <button key={part} type="button" aria-pressed={dye[part] === id} onClick={() => onDye(part, id)}>
+                    {label}{dye[part] === id ? 'を戻す' : 'をそめる'}
+                  </button>
+                ))}
+              </div>
+            ),
+          };
+        })
       : SKINS.map((item) => {
         const owned = save.unlockedSkins.includes(item.id);
         return {
@@ -119,12 +155,13 @@ export function Shop({ save, onDecor, onAccessory, onSkin }: ShopProps) {
         ))}
       </div>
       <section className="goods" aria-live="polite">
-        {open.art(96)}
+        {open.show ?? open.art(96)}
         <div>
           <h3>{open.name}</h3>
           <p>{open.text}</p>
+          {open.owned && open.controls}
           {open.owned
-            ? open.using && !open.off
+            ? open.controls ? null : open.using && !open.off
               ? <p className="using"><Check size={15} />着ているよ</p>
               : <button type="button" className="use" onClick={open.act}>{open.using ? open.off : open.on}</button>
             : open.locked
@@ -142,7 +179,7 @@ export function Shop({ save, onDecor, onAccessory, onSkin }: ShopProps) {
           </button>
         ))}
       </div>
-      <p className="tree-note">桜の木が育つと、新しい品物が入荷します。得点が有利になる品物はありません。</p>
+      <p className="tree-note">桜の木が育つと、新しい品物が入荷します。得点が有利になる品物はありません。{shelf === 'skin' && '着替えると、そめた色はいったん元に戻ります。'}</p>
     </div>
   );
 }

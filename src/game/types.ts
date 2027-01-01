@@ -61,6 +61,9 @@ export interface SkinDef {
     basketNight: string;
     basketLineDay: string;
     basketLineNight: string;
+    /** Dyed with the rainbow ink. */
+    rainbowBody?: boolean;
+    rainbowBasket?: boolean;
     faceScreen: string;
     eyesDay: string;
     eyesNight: string;

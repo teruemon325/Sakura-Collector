@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Heart, Medal, RotateCcw, Sparkles } from 'lucide-react';
 import { GameMode, getBloomRank, getSkinById, MODE_META, SaveData, SkinId } from '../game/types';
-import { getCare, ResearchId, researchPlan } from '../game/garden';
+import { getCare, ResearchId, researchPlan, robotSkin } from '../game/garden';
 import { getPlayerTitle } from '../game/playerTitle';
 import { getVisitor, VisitResult } from '../game/visitors';
 import { VisitorPortrait } from './VisitorBook';
@@ -84,7 +84,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, 
         <div className="result-body">
           <section className="result-score">
             <header>
-              <RobotPreview skin={getSkinById(selectedSkin)} accessory={save.garden.wearing} size={84} animated happy={rank.grade !== 'C' || result.isNewRecord} />
+              <RobotPreview skin={robotSkin(save)} accessory={save.garden.wearing} size={84} animated happy={rank.grade !== 'C' || result.isNewRecord} />
               <div>
                 <h2><Blossom />リザルト</h2>
                 <p>

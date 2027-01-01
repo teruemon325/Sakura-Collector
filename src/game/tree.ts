@@ -150,10 +150,35 @@ const PALETTES: Record<VarietyId, Record<'day' | 'night' | 'gold', string[]>> = 
     night: ['#8c46a0', '#dd74bb', '#f8a8d9', '#ffe2f5'],
     gold: ['#cf4f74', '#fb8b9f', '#ffb9b6', '#fff0d2'],
   },
+  GYOIKO: {
+    day: ['#8fa84f', '#c0d583', '#dcebae', '#f8fbdd'],
+    night: ['#4f7a72', '#94c0a0', '#c8e6c0', '#f0fbe6'],
+    gold: ['#9a9a35', '#cfd668', '#e9eb9c', '#fdfbd8'],
+  },
+  // The middle band; the whole rainbow is in RAINBOW.
+  NIJI: {
+    day: ['#62b98a', '#93ddb0', '#bff0cf', '#effff4'],
+    night: ['#4a86a8', '#82c4dc', '#b6e6f2', '#effcff'],
+    gold: ['#8fae45', '#c5dc78', '#e2efab', '#fdffe2'],
+  },
 };
+/** Bands of the rainbow tree, from the outside in. */
+const RAINBOW = [345, 22, 48, 140, 200, 268].map((hue) =>
+  [[68, 62], [90, 73], [95, 81], [100, 94]].map(([s, l]) => `hsl(${hue} ${s}% ${l}%)`));
+const RAINBOW_NIGHT = [335, 15, 46, 150, 205, 265].map((hue) =>
+  [[52, 48], [78, 66], [88, 76], [100, 92]].map(([s, l]) => `hsl(${hue} ${s}% ${l}%)`));
+
+const DOUBLE: VarietyId[] = ['YAE', 'GYOIKO'];
+
+/** Colour of a loose petal. */
+function petalColour(variety: VarietyId, mood: 'day' | 'night' | 'gold', i: number) {
+  return variety === 'NIJI'
+    ? (mood === 'night' ? RAINBOW_NIGHT : RAINBOW)[i % 6][1]
+    : PALETTES[variety][mood][2 + (i % 2)];
+}
 
 /** A soft clump of five-petalled flowers, stamped many times to form the crown. */
-function bloomStamp(colours: string[], tone: 0 | 1 | 2, double: boolean) {
+function bloomStamp(colours: string[], tone: 0 | 1 | 2, double: boolean, heart = '#e8588b') {
   const size = 96;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -194,10 +219,16 @@ function bloomStamp(colours: string[], tone: 0 | 1 | 2, double: boolean) {
           ctx.fill();
         }
       }
+      if (heart !== '#e8588b') {
+        ctx.fillStyle = heart;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.9, 0, TAU);
+        ctx.fill();
+      }
       ctx.restore();
       continue;
     }
-    ctx.fillStyle = tone ? '#e8588b' : colours[1];
+    ctx.fillStyle = tone ? heart : colours[1];
     ctx.beginPath();
     ctx.arc(0, 0, 1.5, 0, TAU);
     ctx.fill();
@@ -222,7 +253,14 @@ function paintTree(ctx: Ctx, petals: number, variety: VarietyId) {
   ctx.beginPath();
   ctx.rect(-400, -500, 800, 504);
   ctx.clip();
-  const stamps = crown > 0 ? ([0, 1, 2] as const).map((tone) => bloomStamp(colours, tone, variety === 'YAE')) : [];
+  const bands = variety === 'NIJI' ? (night ? RAINBOW_NIGHT : RAINBOW) : [colours];
+  const stamps = crown > 0
+    ? bands.map((band) => ([0, 1, 2] as const).map((tone) =>
+      bloomStamp(band, tone, DOUBLE.includes(variety), variety === 'GYOIKO' ? '#e58aa0' : undefined)))
+    : [];
+  /** Which band of the rainbow arches over this point. */
+  const bandAt = (x: number, y: number) =>
+    bands.length === 1 ? 0 : Math.max(0, Math.min(5, Math.floor((238 - Math.hypot(x * 0.9, y + 40)) / 23)));
   const open = SHAPE.blooms.filter((b) => b.order < crown);
   const stamp = (tone: number, dx: number, dy: number, size: number) => {
     for (const b of open) {
@@ -230,7 +268,7 @@ function paintTree(ctx: Ctx, petals: number, variety: VarietyId) {
       ctx.save();
       ctx.translate(b.x + dx, b.y + dy);
       ctx.rotate(b.lean);
-      ctx.drawImage(stamps[tone], -r, -r, r * 2, r * 2);
+      ctx.drawImage(stamps[bandAt(b.x, b.y)][tone], -r, -r, r * 2, r * 2);
       ctx.restore();
     }
   };
@@ -254,7 +292,7 @@ function paintTree(ctx: Ctx, petals: number, variety: VarietyId) {
         const x = b.x + out * (1 - (1 - t) ** 2) + Math.sin(k * 2.1 + i) * 2.4;
         const y = b.y + length * (0.5 * t * (1 - t) + t * t);
         const r = (part ? 9.5 : 10.5) * (1 - t * 0.5);
-        ctx.drawImage(stamps[part ? (k % 3 ? 2 : 1) : 0], x - r, y - r, r * 2, r * 2);
+        ctx.drawImage(stamps[0][part ? (k % 3 ? 2 : 1) : 0], x - r, y - r, r * 2, r * 2);
       }
     });
   };
@@ -303,7 +341,7 @@ function paintTree(ctx: Ctx, petals: number, variety: VarietyId) {
     const light = ctx.createLinearGradient(0, -300, 0, hem - 15);
     light.addColorStop(0, gold ? '#fffbe0a0' : '#ffffff8c');
     light.addColorStop(0.45, '#ffffff00');
-    light.addColorStop(1, gold ? '#a8560f70' : night ? '#3b2a8078' : '#b8306a58');
+    light.addColorStop(1, gold ? '#a8560f70' : night ? '#3b2a8078' : variety === 'GYOIKO' ? '#5f7d2a58' : variety === 'NIJI' ? '#7a55c040' : '#b8306a58');
     ctx.fillStyle = light;
     ctx.fillRect(-300, -400, 600, 400 + hem);
     ctx.globalCompositeOperation = 'source-over';
@@ -409,6 +447,7 @@ export class TreePainter {
     const { petals, scale } = this;
     const gold = petals >= 10000;
     const night = petals >= 5000 && !gold;
+    const mood = gold ? 'gold' : night ? 'night' : 'day';
     const has = (name: (typeof TREE_GUESTS)[number]['name']) =>
       petals >= TREE_GUESTS.find((guest) => guest.name === name)!.at;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -452,7 +491,9 @@ export class TreePainter {
       for (let i = 0; i < 90; i++) {
         const x = 200 + Math.sin(i * 12.9) * 165;
         const y = GROUND + 6 + ((i * 37) % 48) + Math.abs(x - 200) * 0.06;
-        ctx.fillStyle = gold ? '#ffe58a' : i % 2 ? '#ffc4d9' : '#ffe6ef';
+        ctx.fillStyle = this.variety === 'GYOIKO' || this.variety === 'NIJI'
+          ? petalColour(this.variety, mood, i)
+          : gold ? '#ffe58a' : i % 2 ? '#ffc4d9' : '#ffe6ef';
         ctx.beginPath();
         ctx.ellipse(x, y, 4, 1.9, i, 0, TAU);
         ctx.fill();
@@ -551,12 +592,11 @@ export class TreePainter {
     });
 
     // Falling petals once the tree blossoms
-    const petalColours = PALETTES[this.variety][gold ? 'gold' : night ? 'night' : 'day'];
     const falling = petals < 500 ? 0 : petals < 3000 ? 7 : 18;
     for (let i = 0; i < falling; i++) {
       const t = (time * (0.018 + (i % 4) * 0.005) + i * 67) % (TREE_HEIGHT + 20);
       const x = 60 + ((i * 89) % 290) + Math.sin(time * 0.001 + i) * 20 + t * 0.12;
-      ctx.fillStyle = petalColours[2 + (i % 2)];
+      ctx.fillStyle = petalColour(this.variety, mood, i);
       ctx.beginPath();
       ctx.ellipse(x, t - 10, 4.4, 2.2 * (0.45 + 0.55 * Math.abs(Math.cos(time * 0.002 + i))), i + time * 0.0012, 0, TAU);
       ctx.fill();

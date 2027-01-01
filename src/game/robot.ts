@@ -26,6 +26,7 @@ export interface RobotPose {
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
 const OUTLINE = '#4b4270';
+const RAINBOW_HUES = [345, 22, 48, 140, 200, 268];
 
 /** Multiply a #rrggbb colour; above 1 mixes it towards white instead. */
 export function tone(hex: string, factor: number): string {
@@ -255,8 +256,10 @@ function basket(ctx: Ctx, pose: RobotPose) {
       const t = (col / cols) * 2 - 1;
       const width = top - row * 1.9;
       const sag = (1 - t * t) * 3.6;
-      ctx.globalAlpha = 0.5;
-      ctx.fillStyle = tone(base, 1.5);
+      ctx.globalAlpha = c.rainbowBasket ? 0.95 : 0.5;
+      ctx.fillStyle = c.rainbowBasket
+        ? `hsl(${RAINBOW_HUES[Math.min(5, Math.floor((col / (cols + 1)) * 6))]} ${night ? '55% 66%' : '92% 76%'})`
+        : tone(base, 1.5);
       ctx.beginPath();
       ctx.roundRect(t * width - 3, -65.4 + row * 4.3 + sag, 6, 3.1, 1.5);
       ctx.fill();
@@ -467,9 +470,13 @@ export function drawRobot(ctx: Ctx, pose: RobotPose) {
 
   // Body: soft ceramic cube with a shaded side
   const shell = ctx.createLinearGradient(-18, -46, 20, -8);
-  shell.addColorStop(0, tone(body, 1.5));
-  shell.addColorStop(0.55, body);
-  shell.addColorStop(1, tone(body, 0.76));
+  if (c.rainbowBody) {
+    RAINBOW_HUES.forEach((hue, i) => shell.addColorStop(i / 5, `hsl(${hue} ${night ? '55% 76%' : '95% 87%'})`));
+  } else {
+    shell.addColorStop(0, tone(body, 1.5));
+    shell.addColorStop(0.55, body);
+    shell.addColorStop(1, tone(body, 0.76));
+  }
   ctx.beginPath();
   ctx.roundRect(-21, -46, 42, 38, 11);
   ctx.fillStyle = shell;

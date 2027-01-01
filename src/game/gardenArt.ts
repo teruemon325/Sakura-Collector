@@ -1,5 +1,6 @@
 import { drawBlossom, drawRobot } from './robot';
 import type { CareId, DecorId, AccessoryId } from './garden';
+import type { ProductId } from './products';
 import type { SkinDef } from './types';
 
 type Ctx = CanvasRenderingContext2D;
@@ -315,6 +316,41 @@ export function drawCareScene(ctx: Ctx, id: CareId, t: number, time: number, ski
       ctx.closePath();
       ctx.fill();
     }
+  }
+  ctx.restore();
+}
+
+/** A bottle of ink or a glass of juice, about 44 units high around the origin. */
+export function drawProduct(ctx: Ctx, id: ProductId, colour = '#f58bb0') {
+  ctx.save();
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = LINE;
+  if (id === 'JUICE') {
+    fill(ctx, '#ffffffb0', () => { ctx.moveTo(-13, -12); ctx.lineTo(13, -12); ctx.lineTo(10, 20); ctx.lineTo(-10, 20); ctx.closePath(); });
+    fill(ctx, '#ffa3c0', () => { ctx.moveTo(-12, -5); ctx.lineTo(12, -5); ctx.lineTo(9.4, 18.6); ctx.lineTo(-9.4, 18.6); ctx.closePath(); }, false);
+    fill(ctx, '#ffd0df', () => ctx.ellipse(0, -5, 12, 2.6, 0, 0, TAU), false);
+    for (const [x, y] of [[-5, 8], [4, 3], [5, 13], [-2, 14]]) fill(ctx, '#fff0f5', () => ctx.arc(x, y, 1.4, 0, TAU), false);
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = '#7dc36a';
+    ctx.beginPath();
+    ctx.moveTo(1, 6);
+    ctx.lineTo(7, -21);
+    ctx.lineTo(13, -22);
+    ctx.stroke();
+    drawBlossom(ctx, -8, -12, 7);
+  } else {
+    const rainbow = ctx.createLinearGradient(-15, 0, 15, 0);
+    ['#ff9db8', '#ffc08a', '#ffe585', '#a5e8b8', '#9fd8f7', '#cdb0f5'].forEach((c, i) => rainbow.addColorStop(i / 5, c));
+    fill(ctx, '#f4f8ff', () => { ctx.roundRect(-17, -6, 34, 26, 7); });
+    ctx.fillStyle = colour === 'rainbow' ? rainbow : colour;
+    ctx.beginPath();
+    ctx.roundRect(-15, 0, 30, 18, 5);
+    ctx.fill();
+    fill(ctx, '#f4f8ff', () => ctx.rect(-8, -11, 16, 6));
+    fill(ctx, '#b9814f', () => ctx.roundRect(-10, -20, 20, 10, 3));
+    fill(ctx, '#fffaf2', () => ctx.roundRect(-9, 3, 18, 11, 2));
+    drawBlossom(ctx, 0, 9, 4.6);
   }
   ctx.restore();
 }

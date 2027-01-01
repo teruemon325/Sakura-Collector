@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Check, Pencil, Trash2, UserPlus, UserRound } from 'lucide-react';
 import { getPlayerTitle } from '../game/playerTitle';
 import { freshSave, hasProgress, loadSaveData } from '../game/storage';
-import { getSkinById, SaveData } from '../game/types';
+import { robotSkin } from '../game/garden';
+import { SaveData } from '../game/types';
 import { addUser, deleteUser, listUsers, MAX_NAME, MAX_USERS, nameProblem, renameUser } from '../game/users';
 import { RobotPreview } from './RobotPreview';
 
@@ -18,7 +19,7 @@ interface UserPanelProps {
 export function Welcome({ save, onRegister, onGuest }: { save: SaveData; onRegister: () => void; onGuest: () => void }) {
   return (
     <div className="welcome">
-      <RobotPreview skin={getSkinById(save.selectedSkin)} accessory={save.garden.wearing} size={92} />
+      <RobotPreview skin={robotSkin(save)} accessory={save.garden.wearing} size={92} />
       <div>
         <button type="button" className="go" onClick={onRegister}>
           <UserPlus size={24} /><span>名前を登録して遊ぶ<small>{hasProgress(save) ? 'いまの記録も引き継げるよ' : '自分だけの桜の木を育てよう'}</small></span>
@@ -119,7 +120,7 @@ export function UserPanel({ userId, save, onUser, onClose }: UserPanelProps) {
       <ul>
         {people.map(({ id, name: who, data }) => (
           <li key={id ?? 'guest'} data-current={id === userId}>
-            <RobotPreview skin={getSkinById(data.selectedSkin)} accessory={data.garden.wearing} size={50} />
+            <RobotPreview skin={robotSkin(data)} accessory={data.garden.wearing} size={50} />
             <div className="who">
               <strong>{who}</strong>
               <small>{getPlayerTitle(data.highScores).title.name}</small><small>花びら {data.totalPetals.toLocaleString('ja-JP')}枚</small>

@@ -7,9 +7,11 @@ import { ControlMode, GameMode, MODE_META, SaveData, SkinId } from '../game/type
 import { getPlayerTitle } from '../game/playerTitle';
 import { PlayerTitlePanel } from './PlayerTitlePanel';
 import { ItemGuideList, RankingBoard } from './MenuPanels';
-import { Shop } from './Shop';
+import { Shelf, Shop } from './Shop';
 import { UserPanel, Welcome } from './UserPanel';
 import { finishWelcome, listUsers, needsWelcome } from '../game/users';
+import type { DyePart, InkId } from '../game/products';
+import type { VisitorId } from '../game/visitors';
 import { AccessoryId, CareId, careOffer, DecorId, ResearchId, VarietyId } from '../game/garden';
 import { TreePanel, TreeTab } from './SakuraTree';
 import garden from '../assets/images/garden.webp';
@@ -49,6 +51,9 @@ interface TitleProps {
   onGraft: (id: VarietyId) => void;
   onDecor: (id: DecorId) => void;
   onAccessory: (id: AccessoryId) => void;
+  onInk: (id: InkId) => void;
+  onDye: (part: DyePart, id: InkId) => void;
+  onJuice: (id: VisitorId) => void;
   onControls: (controls: ControlMode) => void;
   onMute: () => void;
   onVibration: () => void;
@@ -67,15 +72,16 @@ export function Blossom({ size = 24 }: { size?: number }) {
   </svg>;
 }
 
-type MenuActions = Pick<TitleProps, 'userId' | 'onUser' | 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onControls' | 'onVibration'>;
+type MenuActions = Pick<TitleProps, 'userId' | 'onUser' | 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onInk' | 'onDye' | 'onJuice' | 'onControls' | 'onVibration'>;
 
-function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onControls, onVibration, onPanel }: MenuActions & {
+function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onInk, onDye, onJuice, onControls, onVibration, onPanel }: MenuActions & {
   panel: Panel;
   onPanel: (panel: Panel) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [rankingMode, setRankingMode] = useState(save.selectedMode);
+  const [shelf, setShelf] = useState<Shelf>('decor');
   const { name, icon: Icon } = panels[panel];
   useEffect(() => {
     const dialog = ref.current!;
@@ -106,8 +112,9 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
             </div>}
             <p>PCでは ← → で移動、Space でジャンプ、Shift でダッシュ、P で一時停止。</p>
           </>}
-          {panel === 'tree' && <TreePanel save={save} startTab={startTab} onCare={onCare} onResearch={onResearch} onGraft={onGraft} />}
-          {panel === 'shop' && <Shop save={save} onSkin={onSkin} onDecor={onDecor} onAccessory={onAccessory} />}
+          {panel === 'tree' && <TreePanel save={save} startTab={startTab} onCare={onCare} onResearch={onResearch} onGraft={onGraft}
+            onJuice={onJuice} onInkShelf={() => { setShelf('ink'); onPanel('shop'); }} />}
+          {panel === 'shop' && <Shop save={save} onSkin={onSkin} onDecor={onDecor} onAccessory={onAccessory} onInk={onInk} onDye={onDye} startShelf={shelf} />}
           {panel === 'users' && <UserPanel userId={userId} save={save} onUser={onUser} onClose={onClose} />}
           {panel === 'welcome' && <Welcome save={save} onRegister={() => onPanel('users')} onGuest={onClose} />}
           {panel === 'ranks' && <>

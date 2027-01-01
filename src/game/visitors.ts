@@ -48,25 +48,36 @@ export interface VisitorLog {
   recent: VisitorId[];
   /** Visits in a row that brought nobody new. */
   repeats: number;
+  /** Cups of juice each one has had. */
+  treats: Partial<Record<VisitorId, number>>;
+  /** Guests already treated since the last round. */
+  served: VisitorId[];
 }
 
-export const emptyVisitorLog = (): VisitorLog => ({ visits: {}, recent: [], repeats: 0 });
+export const emptyVisitorLog = (): VisitorLog => ({ visits: {}, recent: [], repeats: 0, treats: {}, served: [] });
 
 /** Accept only known animals and sane counts from a stored save. */
 export function readVisitorLog(raw: unknown): VisitorLog {
   const log = emptyVisitorLog();
   if (!raw || typeof raw !== 'object') return log;
-  const { visits, recent, repeats } = raw as Partial<VisitorLog>;
+  const { visits, recent, repeats, treats, served } = raw as Partial<VisitorLog>;
   for (const { id } of VISITORS) {
     const count = visits?.[id];
-    if (typeof count === 'number' && count > 0) log.visits[id] = Math.floor(count);
+    if (typeof count !== 'number' || count < 1) continue;
+    log.visits[id] = Math.floor(count);
+    const cups = treats?.[id];
+    if (typeof cups === 'number' && cups >= 1) log.treats[id] = Math.floor(cups);
   }
   if (Array.isArray(recent)) log.recent = recent.filter((id) => log.visits[id]).slice(0, 3);
+  if (Array.isArray(served)) log.served = log.recent.filter((id) => served.includes(id));
   if (typeof repeats === 'number' && repeats > 0) log.repeats = repeats;
   return log;
 }
 
-/** 0 before meeting, then one to three hearts at 1, 3 and 6 visits. */
+/** Visits and cups of juice count alike. */
+export const friendPoints = (log: VisitorLog, id: VisitorId) => (log.visits[id] ?? 0) + (log.treats[id] ?? 0);
+
+/** 0 before meeting, then one to three hearts at 1, 3 and 6 points. */
 export function friendship(visits = 0): number {
   return visits >= 6 ? 3 : visits >= 3 ? 2 : visits >= 1 ? 1 : 0;
 }
@@ -92,13 +103,16 @@ export function welcomeVisitor(log: VisitorLog, round: VisitorRound, random = Ma
   const { id } = pool[Math.floor(random() * pool.length)];
   const count = (log.visits[id] ?? 0) + 1;
   const isNew = count === 1;
-  const closer = friendship(count) > friendship(count - 1);
+  const points = friendPoints(log, id) + 1;
+  const closer = friendship(points) > friendship(points - 1);
   return {
     log: {
+      ...log,
+      served: [],
       visits: { ...log.visits, [id]: count },
       recent: [id, ...log.recent.filter((other) => other !== id)].slice(0, 3),
       repeats: isNew ? 0 : log.repeats + 1,
     },
-    visit: { id, isNew, hearts: closer ? friendship(count) : null, gift: isNew ? 30 : closer ? 20 : 5 },
+    visit: { id, isNew, hearts: closer ? friendship(points) : null, gift: isNew ? 30 : closer ? 20 : 5 },
   };
 }

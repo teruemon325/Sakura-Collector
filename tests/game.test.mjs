@@ -13,7 +13,7 @@ const { SakuraGameEngine } = await vite.ssrLoadModule('/src/game/engine.ts');
 const { bankPetals, loadSaveData, recordGameResult } = await vite.ssrLoadModule('/src/game/storage.ts');
 const { newGarden, applyCare, careOffer, nextWish, buyDecor, buyAccessory, buySkin, toggleDecor, toggleAccessory, startResearch, advanceResearch, researchPlan, graft } = await vite.ssrLoadModule('/src/game/garden.ts');
 const { getTreeRings, getTreeProgress, getTreeGrowth } = await vite.ssrLoadModule('/src/game/tree.ts');
-const { getBloomRank, CANVAS_HEIGHT, GROUND_HEIGHT } = await vite.ssrLoadModule('/src/game/types.ts');
+const { SKINS, getBloomRank, CANVAS_HEIGHT, GROUND_HEIGHT } = await vite.ssrLoadModule('/src/game/types.ts');
 
 // No rendering or sound is needed for deterministic collision tests.
 globalThis.Image = class {};
@@ -168,7 +168,7 @@ globalThis.localStorage = {
 
 test('existing saves load unchanged under the same key', () => {
   store.set('sakura_collector_save_v2', JSON.stringify(oldSave));
-  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true, visitors: { visits: {}, recent: [], repeats: 0 }, garden: newGarden(480) });
+  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true, visitors: { visits: {}, recent: [], repeats: 0, treats: {}, served: [] }, garden: newGarden(480) });
 });
 
 test('petals of an abandoned round are kept exactly once and add no score', () => {
@@ -249,7 +249,7 @@ test('visitors come after real play, and every one can be met without endless lu
   assert.equal(new Set(log.recent).size, 3);
   assert.deepEqual([0, 1, 2, 3, 5, 6].map(friendship), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual(readVisitorLog(JSON.parse(JSON.stringify(log))), log);
-  assert.deepEqual(readVisitorLog({ visits: { CAT: 2, DRAGON: 5, FOX: 'x' }, recent: ['DRAGON', 'CAT'] }), { visits: { CAT: 2 }, recent: ['CAT'], repeats: 0 });
+  assert.deepEqual(readVisitorLog({ visits: { CAT: 2, DRAGON: 5, FOX: 'x' }, recent: ['DRAGON', 'CAT'] }), { visits: { CAT: 2 }, recent: ['CAT'], repeats: 0, treats: {}, served: [] });
 });
 
 test('caring spends petals once, doubles on the wish and never shrinks the tree', () => {
@@ -424,4 +424,58 @@ test('a visitor is asked to register once, and never when someone is registered'
   assert.equal(store.get('sakura_collector_welcome_v1'), '1');
   store.clear();
   users.forgetCurrentUser();
+});
+
+test('rare varieties, inks and juice: each step needs the one before and is paid once', async () => {
+  const garden = await vite.ssrLoadModule('/src/game/garden.ts');
+  const { dyeSkin, INKS } = await vite.ssrLoadModule('/src/game/products.ts');
+  const { welcomeVisitor, friendPoints, friendship } = await vite.ssrLoadModule('/src/game/visitors.ts');
+  store.clear();
+  let save = { ...loadSaveData(), totalPetals: 50000, garden: { ...newGarden(12000), varieties: ['SOMEI', 'KAWAZU', 'SHIDARE', 'YAE'] } };
+  const finish = (id) => {
+    save = startResearch(save, id);
+    assert.equal(save.garden.research?.id, id);
+    while (save.garden.research) save = { ...save, garden: advanceResearch(save.garden).garden };
+    assert.equal(save.garden.found, id);
+  };
+
+  assert.equal(startResearch(save, 'NIJI'), save); // needs every other variety
+  assert.equal(garden.buyInk(save, 'SAKURA'), save); // not invented yet
+  finish('GYOIKO');
+  finish('JUICE');
+  finish('INK');
+  assert.equal(garden.buyInk(save, 'NIJI'), save); // its tree has not bloomed
+  finish('NIJI');
+  assert.equal(save.totalPetals, 50000 - 4000 - 800 - 8000 - 400);
+
+  save = garden.buyInk(save, 'WAKAKUSA');
+  assert.equal(garden.buyInk(save, 'WAKAKUSA'), save);
+  save = garden.toggleDye(save, 'body', 'WAKAKUSA');
+  assert.deepEqual(save.garden.dye, { basket: 'WAKAKUSA', body: 'WAKAKUSA' });
+  const robot = garden.robotSkin(save);
+  assert.equal(robot, garden.robotSkin(save));
+  assert.equal(robot.id, 'CLASSIC');
+  assert.notEqual(robot.colors.basketDay, SKINS[0].colors.basketDay);
+  assert.equal(dyeSkin(SKINS[0], { basket: null, body: null }), SKINS[0]);
+  assert.equal(new Set(INKS.map((ink) => ink.variety)).size, garden.VARIETIES.length);
+
+  // One cup per guest and round, only for those under the tree, until they are best friends
+  save = { ...save, visitors: { ...save.visitors, visits: { CAT: 2, FROG: 1 }, recent: ['CAT'] } };
+  assert.equal(garden.serveJuice(save, 'FROG'), save);
+  const served = garden.serveJuice(save, 'CAT');
+  assert.equal(served.totalPetals, save.totalPetals - 50);
+  assert.equal(friendship(friendPoints(served.visitors, 'CAT')), 2);
+  assert.equal(served.visitors.visits.CAT, 2);
+  assert.equal(garden.serveJuice(served, 'CAT'), served);
+  store.set('sakura_collector_save_v2', JSON.stringify(served));
+  assert.deepEqual(loadSaveData(), served);
+  const round = { mode: 'NORMAL', treeGrowth: 0, petalsCollected: 50, maxCombo: 9 };
+  const { log } = welcomeVisitor(served.visitors, round, () => 0);
+  assert.deepEqual(log.served, []);
+  assert.equal(log.treats.CAT, 1);
+
+  // New clothes come in their own colours, the ink stays
+  const changed = garden.wearSkin(save, 'CLASSIC');
+  assert.deepEqual(changed.garden.dye, { basket: null, body: null });
+  assert.deepEqual(changed.garden.inks, ['WAKAKUSA']);
 });

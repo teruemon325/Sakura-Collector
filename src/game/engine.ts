@@ -31,6 +31,7 @@ import {
 } from './types';
 import { audioManager } from './audio';
 import type { AccessoryId } from './garden';
+import { Dye, dyeSkin } from './products';
 import { drawBlossom, drawRobot } from './robot';
 import bgMorningUrl from '../assets/images/sakura_bg_morning.webp';
 import bgSunsetUrl from '../assets/images/sakura_bg_sunset.webp';
@@ -173,6 +174,7 @@ export class SakuraGameEngine {
   private mode: GameMode = 'NORMAL';
   private skin: SkinDef = getSkinById('CLASSIC');
   private accessory: AccessoryId | null = null;
+  private dye: Dye = { basket: null, body: null };
   private callbacks: EngineCallbacks;
 
   // Illustrated backdrops
@@ -630,8 +632,9 @@ export class SakuraGameEngine {
     this.accessory = accessory;
   }
 
-  setSkin(skinId: SkinId) {
-    this.skin = getSkinById(skinId);
+  setSkin(skinId: SkinId, dye: Dye) {
+    this.dye = dye;
+    this.skin = dyeSkin(getSkinById(skinId), dye);
   }
 
   setKey(rawKey: string, pressed: boolean) {
@@ -672,7 +675,7 @@ export class SakuraGameEngine {
 
   prepare(mode: GameMode, skinId: SkinId) {
     this.mode = mode;
-    this.skin = getSkinById(skinId);
+    this.skin = dyeSkin(getSkinById(skinId), this.dye);
     this.running = false;
     this.standby = true;
     this.paused = false;
