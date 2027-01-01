@@ -8,6 +8,7 @@ export interface Release {
 
 /** Every public update adds an entry at the top; the game shows the first one as its version. */
 export const RELEASES: Release[] = [
+  { version: '1.0.2', date: '2027-01-01', notes: ['「遊び方」に、ゲームの絵についての案内をのせたよ。'] },
   {
     version: '1.0.1',
     date: '2027-01-01',

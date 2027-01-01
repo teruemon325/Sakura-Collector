@@ -123,6 +123,7 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
                 </div>
               ))}
             </section>
+            <p className="tree-note">このゲームの絵の一部には、生成AIを使っています。</p>
           </>}
           {panel === 'tree' && <TreePanel save={save} startTab={startTab} onCare={onCare} onResearch={onResearch} onGraft={onGraft}
             onJuice={onJuice} onInkShelf={() => { setShelf('ink'); onPanel('shop'); }} />}
