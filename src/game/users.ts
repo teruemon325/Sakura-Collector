@@ -2,6 +2,7 @@
 // The guest keeps using the original save key, so existing progress is never moved on its own.
 
 const USERS_KEY = 'sakura_collector_users_v1';
+const WELCOME_KEY = 'sakura_collector_welcome_v1';
 const GUEST_SAVE_KEY = 'sakura_collector_save_v2';
 
 export const MAX_USERS = 8;
@@ -56,6 +57,27 @@ export function switchUser(id: string | null) {
 /** Read the last active user again, as on a fresh page load. */
 export function forgetCurrentUser() {
   current = undefined;
+}
+
+let welcomed = false;
+
+/** Ask who is playing once, until someone registers or chooses to stay a guest. */
+export function needsWelcome(): boolean {
+  if (welcomed || listUsers().length) return false;
+  try {
+    return localStorage.getItem(WELCOME_KEY) === null;
+  } catch {
+    return true;
+  }
+}
+
+export function finishWelcome() {
+  welcomed = true;
+  try {
+    localStorage.setItem(WELCOME_KEY, '1');
+  } catch {
+    // Asked again on the next visit.
+  }
 }
 
 export const cleanName = (name: string) => name.normalize('NFC').replace(/\s+/g, ' ').trim();

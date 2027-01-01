@@ -409,3 +409,19 @@ test('players keep separate saves, a guest can register later, and deleting remo
   store.clear();
   users.forgetCurrentUser();
 });
+
+test('a visitor is asked to register once, and never when someone is registered', async () => {
+  const users = await vite.ssrLoadModule('/src/game/users.ts');
+  store.clear();
+  users.forgetCurrentUser();
+  assert.equal(users.needsWelcome(), true);
+  const { user } = users.addUser('はな', '{}', false);
+  assert.equal(users.needsWelcome(), false);
+  users.deleteUser(user.id);
+  assert.equal(users.needsWelcome(), true);
+  users.finishWelcome();
+  assert.equal(users.needsWelcome(), false);
+  assert.equal(store.get('sakura_collector_welcome_v1'), '1');
+  store.clear();
+  users.forgetCurrentUser();
+});

@@ -8,8 +8,8 @@ import { getPlayerTitle } from '../game/playerTitle';
 import { PlayerTitlePanel } from './PlayerTitlePanel';
 import { ItemGuideList, RankingBoard } from './MenuPanels';
 import { Shop } from './Shop';
-import { UserPanel } from './UserPanel';
-import { listUsers } from '../game/users';
+import { UserPanel, Welcome } from './UserPanel';
+import { finishWelcome, listUsers, needsWelcome } from '../game/users';
 import { AccessoryId, CareId, careOffer, DecorId, ResearchId, VarietyId } from '../game/garden';
 import { TreePanel, TreeTab } from './SakuraTree';
 import garden from '../assets/images/garden.webp';
@@ -23,13 +23,14 @@ const modes = [
   { id: 'STORM', icon: Wind, hint: '強い風と雹をかわす、上級者向けの60秒！' },
 ] as const;
 
-export type Panel = 'tree' | 'guide' | 'shop' | 'ranks' | 'users';
+export type Panel = 'tree' | 'guide' | 'shop' | 'ranks' | 'users' | 'welcome';
 const panels: Record<Panel, { name: string; icon: typeof Trophy }> = {
   tree: { name: '桜の木', icon: TreeDeciduous },
   guide: { name: '遊び方', icon: BookOpen },
   shop: { name: 'さくら屋', icon: Store },
   ranks: { name: 'ランキング', icon: Trophy },
-  users: { name: 'あそぶ人', icon: UserRound },
+  users: { name: 'ユーザー登録・切り替え', icon: UserRound },
+  welcome: { name: 'だれが遊ぶ？', icon: UserRound },
 };
 /** The players' menu opens from the name tag instead. */
 const NAV: Panel[] = ['tree', 'guide', 'shop', 'ranks'];
@@ -68,8 +69,9 @@ export function Blossom({ size = 24 }: { size?: number }) {
 
 type MenuActions = Pick<TitleProps, 'userId' | 'onUser' | 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onControls' | 'onVibration'>;
 
-function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onControls, onVibration }: MenuActions & {
+function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onControls, onVibration, onPanel }: MenuActions & {
   panel: Panel;
+  onPanel: (panel: Panel) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -106,7 +108,8 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
           </>}
           {panel === 'tree' && <TreePanel save={save} startTab={startTab} onCare={onCare} onResearch={onResearch} onGraft={onGraft} />}
           {panel === 'shop' && <Shop save={save} onSkin={onSkin} onDecor={onDecor} onAccessory={onAccessory} />}
-          {panel === 'users' && <UserPanel userId={userId} save={save} onUser={onUser} />}
+          {panel === 'users' && <UserPanel userId={userId} save={save} onUser={onUser} onClose={onClose} />}
+          {panel === 'welcome' && <Welcome save={save} onRegister={() => onPanel('users')} onGuest={onClose} />}
           {panel === 'ranks' && <>
             <PlayerTitlePanel highScores={save.highScores} />
             <RankingBoard saveData={save} mode={rankingMode} onChangeMode={setRankingMode} />
@@ -118,15 +121,19 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
 }
 
 export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...actions }: TitleProps) {
-  const [panel, setPanel] = useState<Panel | null>(startPanel);
+  const [panel, setPanel] = useState<Panel | null>(() => startPanel ?? (needsWelcome() ? 'welcome' : null));
+  const openPanel = (next: Panel | null) => {
+    if (panel === 'welcome') finishWelcome();
+    setPanel(next);
+  };
   const mode = save.selectedMode;
   const { title } = getPlayerTitle(save.highScores);
   // Sits on the mode card; short landscape screens show the copy in the top bar instead.
   const userName = listUsers().find(({ id }) => id === actions.userId)?.name ?? 'ゲスト';
   const titleBadge = (
     <div className="name-tags">
-    <button className="player-title user-tag" onClick={() => setPanel('users')} aria-label={`あそぶ人：${userName}。切り替えと登録`}>
-      <UserRound size={15} /><span>{userName}</span>
+    <button className="player-title user-tag" data-guest={actions.userId === null} onClick={() => setPanel('users')} aria-label={actions.userId === null ? 'いまはゲスト。ユーザー登録をする' : `遊んでいる人：${userName}。切り替えと登録`}>
+      <UserRound size={15} /><span>{userName}</span><b>{actions.userId === null ? '登録' : '切替'}</b>
     </button>
     <button className="player-title" onClick={() => setPanel('ranks')} aria-label={`称号：${title.name}。くわしく見る`}>
       <Medal size={16} />{title.name}
@@ -191,7 +198,7 @@ export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...acti
           </nav>
         </div>
       </div>
-      {panel && <GardenMenu panel={panel} save={save} {...actions} onClose={() => setPanel(null)} />}
+      {panel && <GardenMenu panel={panel} save={save} {...actions} onPanel={openPanel} onClose={() => openPanel(null)} />}
     </main>
   );
 }
