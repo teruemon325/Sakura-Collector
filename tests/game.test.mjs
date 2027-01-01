@@ -11,7 +11,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { SakuraGameEngine } = await vite.ssrLoadModule('/src/game/engine.ts');
 const { bankPetals, loadSaveData, recordGameResult } = await vite.ssrLoadModule('/src/game/storage.ts');
-const { newGarden, applyCare, careOffer, nextWish, buyDecor, buyAccessory, buySkin, toggleDecor, toggleAccessory, CARES, DECORS, ACCESSORIES } = await vite.ssrLoadModule('/src/game/garden.ts');
+const { newGarden, applyCare, careOffer, nextWish, buyDecor, buyAccessory, buySkin, toggleDecor, toggleAccessory, startResearch, advanceResearch, researchPlan, graft } = await vite.ssrLoadModule('/src/game/garden.ts');
 const { getTreeRings, getTreeProgress, getTreeGrowth } = await vite.ssrLoadModule('/src/game/tree.ts');
 const { getBloomRank, CANVAS_HEIGHT, GROUND_HEIGHT } = await vite.ssrLoadModule('/src/game/types.ts');
 
@@ -310,4 +310,40 @@ test('a finished round pays petals, visitor thanks and title gifts exactly once'
   assert.equal(titleGift, 100);
   assert.equal(nextSave.totalPetals, 80 + 30 + 100);
   assert.equal(nextSave.garden.growth, 0);
+});
+
+test('research costs petals once, finishes by playing and unlocks for good', () => {
+  store.clear();
+  let save = { ...loadSaveData(), totalPetals: 5000, garden: { ...newGarden(600), wish: 'WATER' } };
+  assert.equal(graft(save, 'KAWAZU'), save);
+  assert.equal(startResearch(save, 'YAE'), save); // the tree is too young
+  save = startResearch(save, 'KAWAZU');
+  assert.equal(save.totalPetals, 4400);
+  assert.equal(startResearch(save, 'FERTILIZER'), save); // one at a time
+  store.set('sakura_collector_save_v2', JSON.stringify(save));
+  assert.deepEqual(loadSaveData(), save);
+
+  const play = (petalsCollected, maxCombo) => recordGameResult(save, {
+    mode: 'NORMAL', score: 10, petalsCollected, maxCombo, skin: 'CLASSIC', durationSec: 60,
+  });
+  assert.equal(play(0, 0).nextSave.garden.research.left, 2); // an idle round does not count
+  save = play(50, 9).nextSave;
+  assert.equal(save.garden.research.left, 1);
+  const last = play(50, 9);
+  assert.deepEqual(last.finished, { id: 'KAWAZU', name: '河津桜' });
+  save = graft(last.nextSave, 'KAWAZU');
+  assert.equal(save.garden.variety, 'KAWAZU');
+  assert.equal(save.garden.growth, 600);
+  assert.equal(researchPlan(save.garden, 'KAWAZU'), null);
+
+  const before = careOffer(save.garden, 'FERTILIZER').growth;
+  const better = advanceResearch(startResearch(save, 'FERTILIZER').garden).garden;
+  assert.equal(better.tools.FERTILIZER, 1);
+  assert.equal(careOffer(better, 'FERTILIZER').growth, Math.round(before * 1.25));
+  assert.equal(researchPlan({ ...better, tools: { FERTILIZER: 2 } }, 'FERTILIZER'), null);
+
+  // A garden saved before the laboratory existed
+  const { varieties, variety, tools, research, ...older } = newGarden(600);
+  store.set('sakura_collector_save_v2', JSON.stringify({ ...save, garden: older }));
+  assert.deepEqual(loadSaveData().garden, newGarden(600));
 });

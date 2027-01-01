@@ -15,7 +15,7 @@ const DECOR_FIT: Record<DecorId, [number, number, number]> = {
   KOINOBORI: [0.41, 72, 98], BRIDGE: [0.92, 50, 76], PAGODA: [0.58, 50, 97],
 };
 
-function Art({ size, draw, deps }: { size: number; draw: (ctx: CanvasRenderingContext2D) => void; deps: unknown[] }) {
+export function Art({ size, draw, deps }: { size: number; draw: (ctx: CanvasRenderingContext2D) => void; deps: unknown[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current!;

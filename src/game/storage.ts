@@ -1,4 +1,4 @@
-import { newGarden, nextWish, readGarden } from './garden';
+import { advanceResearch, newGarden, nextWish, readGarden, ResearchId } from './garden';
 import { getPlayerTitle } from './playerTitle';
 import { emptyVisitorLog, readVisitorLog, VisitResult, welcomeVisitor } from './visitors';
 import { GameMode, RankEntry, SaveData, SkinId, SKINS } from './types';
@@ -95,6 +95,7 @@ export function recordGameResult(
 ): {
   visit: VisitResult | null;
   titleGift: number;
+  finished: { id: ResearchId; name: string } | null;
   nextSave: SaveData;
   isNewRecord: boolean;
   newlyUnlockedSkins: SkinId[];
@@ -149,6 +150,9 @@ export function recordGameResult(
   const titleGift = TITLE_GIFT
     * (getPlayerTitle(nextHighScores).index - getPlayerTitle(current.highScores).index);
 
+  // The same real play that brings a visitor also moves the tree's wish and the research.
+  const { garden, finished } = visit ? advanceResearch(nextWish(current.garden)) : { garden: current.garden, finished: null };
+
   const nextSave: SaveData = {
     ...current,
     highScores: nextHighScores,
@@ -159,8 +163,7 @@ export function recordGameResult(
     totalPetals: current.totalPetals + petalsCollected + titleGift + (visit?.gift ?? 0),
     unlockedSkins: Array.from(nextUnlocked),
     visitors: log,
-    // The same real play that brings a visitor also moves the tree to its next wish.
-    garden: visit ? nextWish(current.garden) : current.garden,
+    garden,
   };
 
   persistSaveData(nextSave);
@@ -168,6 +171,7 @@ export function recordGameResult(
   return {
     visit,
     titleGift,
+    finished,
     nextSave,
     isNewRecord,
     newlyUnlockedSkins,

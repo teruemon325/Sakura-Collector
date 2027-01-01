@@ -2,14 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Heart, Medal, RotateCcw, Sparkles } from 'lucide-react';
 import { GameMode, getBloomRank, getSkinById, MODE_META, SaveData, SkinId } from '../game/types';
-import { getCare } from '../game/garden';
+import { getCare, ResearchId, researchPlan } from '../game/garden';
 import { getPlayerTitle } from '../game/playerTitle';
 import { getVisitor, VisitResult } from '../game/visitors';
 import { VisitorPortrait } from './VisitorBook';
 import { Blossom } from './TitleScreen';
 import { RobotPreview } from './RobotPreview';
 import { CareIcon } from './Shop';
-import { TreeCanvas } from './SakuraTree';
+import { ResearchIcon } from './Lab';
+import { TreeCanvas, TreeTab } from './SakuraTree';
 
 export interface LastResultInfo {
   score: number;
@@ -18,6 +19,8 @@ export interface LastResultInfo {
   petalsBefore: number;
   visit: VisitResult | null;
   titleGift: number;
+  /** Research completed by this round. */
+  finished: { id: ResearchId; name: string } | null;
   /** Index of the player title before this round. */
   titleBefore: number;
   maxCombo: number;
@@ -37,7 +40,7 @@ interface ResultScreenProps {
   onRetry: () => void;
   onTitle: () => void;
   /** Go straight to the tree. */
-  onTree: () => void;
+  onTree: (tab: TreeTab) => void;
 }
 
 /** Count from one value up to another, ending exactly on it. */
@@ -63,7 +66,7 @@ function useCountUp(from: number, to: number, delay: number, duration = 900) {
 
 export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, save, onSkin, onRetry, onTitle, onTree }) => {
   const rank = getBloomRank(result.score, mode);
-  const { selectedSkin, garden: { wish } } = save;
+  const { selectedSkin, garden: { wish, research } } = save;
   const player = getPlayerTitle(save.highScores);
   const promoted = player.index > result.titleBefore;
   const score = useCountUp(0, result.score, 150);
@@ -131,11 +134,20 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, 
               {result.titleGift > 0 && <p className="gift">称号アップのお祝い<b>+{result.titleGift}枚</b></p>}
               <p className="total">持っている花びら<b>{petals.toLocaleString('ja-JP')}枚</b></p>
             </div>
-            <button type="button" onClick={onTree}>
+            <button type="button" onClick={() => onTree('tree')}>
               {wish ? <><CareIcon id={wish} size={30} /><span>「{getCare(wish).wish}」</span></> : <span>桜の木のようすを見よう</span>}
               <b>お世話へ</b>
             </button>
+            {research && <p className="researching">「{researchPlan(save.garden, research.id)?.name}」研究中… あと{research.left}回で完成</p>}
           </section>
+
+          {result.finished && (
+            <motion.section className="result-research" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.7, type: 'spring' }}>
+              <ResearchIcon id={result.finished.id} size={58} />
+              <h3><small>研究が完成！</small>{result.finished.name}</h3>
+              <button type="button" onClick={() => onTree('lab')}>研究所へ</button>
+            </motion.section>
+          )}
 
           {result.visit && (
             <section className="result-visitor" data-new={result.visit.isNew}>

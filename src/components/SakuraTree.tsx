@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { getTreeGrowth, getTreeProgress, getTreeRings, TREE_HEIGHT, TREE_STAGES, TREE_WIDTH, TreePainter } from '../game/tree';
-import { CareId, careOffer, CARES, GardenState, getCare, treeStage } from '../game/garden';
+import { CareId, careOffer, CARES, GardenState, getCare, getVariety, ResearchId, toolLevel, toolName, treeStage, VarietyId } from '../game/garden';
 import { getSkinById, SaveData } from '../game/types';
 import { VISITORS, VisitorId } from '../game/visitors';
 import { CareIcon, PayButton, Petals } from './Shop';
+import { Lab } from './Lab';
 import { VisitorBook } from './VisitorBook';
 import dayUrl from '../assets/images/sakura_bg_morning.webp';
 import goldUrl from '../assets/images/sakura_bg_sunset.webp';
@@ -29,7 +30,7 @@ interface TreeCanvasProps {
 export function TreeCanvas({ garden, visitors, care = null }: TreeCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [painter, setPainter] = useState<TreePainter | null>(null);
-  const { growth, placed } = garden;
+  const { growth, placed, variety } = garden;
   useEffect(() => {
     let gone = false;
     const scale = Math.min(window.devicePixelRatio || 1, 2);
@@ -44,7 +45,7 @@ export function TreeCanvas({ garden, visitors, care = null }: TreeCanvasProps) {
 
   useEffect(() => {
     if (!painter) return;
-    painter.show(growth, visitors, placed);
+    painter.show(growth, variety, visitors, placed);
     const ctx = ref.current!.getContext('2d')!;
     let frame = 0;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -54,12 +55,20 @@ export function TreeCanvas({ garden, visitors, care = null }: TreeCanvasProps) {
     };
     draw(performance.now());
     return () => cancelAnimationFrame(frame);
-  }, [painter, growth, visitors, placed]);
+  }, [painter, growth, variety, visitors, placed]);
 
   useEffect(() => {
     if (care) painter?.playCare(care.id, getSkinById(care.save.selectedSkin), care.save.garden.wearing);
   }, [painter, care]);
   return <canvas ref={ref} className="tree-canvas" role="img" aria-label={`桜の木：${getTreeProgress(growth).stage.name}`} />;
+}
+
+/** The stage, with the variety once the player has grafted a new one. */
+export function treeTitle({ growth, variety }: GardenState) {
+  const { stage, index } = getTreeProgress(growth);
+  if (variety === 'SOMEI') return stage.name;
+  const { name } = getVariety(variety);
+  return index === TREE_STAGES.length - 1 ? `伝説の${name}` : `${name}・${stage.name}`;
 }
 
 export function TreeBar({ growth }: { growth: number }) {
@@ -81,25 +90,33 @@ export function TreeBar({ growth }: { growth: number }) {
 interface TreePanelProps {
   save: SaveData;
   onCare: (id: CareId) => void;
+  onResearch: (id: ResearchId) => void;
+  onGraft: (id: VarietyId) => void;
+  startTab: TreeTab;
 }
 
-export function TreePanel({ save, onCare }: TreePanelProps) {
-  const [tab, setTab] = useState<'tree' | 'book'>('tree');
+export type TreeTab = 'tree' | 'lab' | 'book';
+
+export function TreePanel({ save, onCare, onResearch, onGraft, startTab }: TreePanelProps) {
+  const [tab, setTab] = useState<TreeTab>(startTab);
   const { visitors } = save;
   return (
     <>
       <div className="control-options tree-tabs">
         <button type="button" aria-pressed={tab === 'tree'} onClick={() => setTab('tree')}>桜の木</button>
+        <button type="button" aria-pressed={tab === 'lab'} onClick={() => setTab('lab')}>研究所</button>
         <button type="button" aria-pressed={tab === 'book'} onClick={() => setTab('book')}>
-          お客さん図鑑 {Object.keys(visitors.visits).length}/{VISITORS.length}
+          お客さん {Object.keys(visitors.visits).length}/{VISITORS.length}
         </button>
       </div>
-      {tab === 'tree' ? <TreeView save={save} onCare={onCare} /> : <VisitorBook log={visitors} />}
+      {tab === 'tree' && <TreeView save={save} onCare={onCare} />}
+      {tab === 'lab' && <Lab save={save} onResearch={onResearch} onGraft={(id) => { onGraft(id); setTab('tree'); }} />}
+      {tab === 'book' && <VisitorBook log={visitors} />}
     </>
   );
 }
 
-function TreeView({ save, onCare }: TreePanelProps) {
+function TreeView({ save, onCare }: Pick<TreePanelProps, 'save' | 'onCare'>) {
   const { garden, totalPetals, visitors } = save;
   const { stage, index, nextGuest } = getTreeProgress(garden.growth);
   const [chosen, setChosen] = useState<CareId>(garden.wish ?? 'WATER');
@@ -122,7 +139,7 @@ function TreeView({ save, onCare }: TreePanelProps) {
     <div className="tree-panel">
       <div className="tree-view">
         <TreeCanvas garden={garden} visitors={visitors.recent} care={care} />
-        <strong>{stage.name}</strong>
+        <strong>{treeTitle(garden)}</strong>
         <p className="tree-says" aria-live="polite" data-news={Boolean(news)}>{news ?? (garden.wish ? getCare(garden.wish).wish : stage.message)}</p>
       </div>
       <TreeBar growth={garden.growth} />
@@ -137,7 +154,7 @@ function TreeView({ save, onCare }: TreePanelProps) {
         ))}
       </div>
       <section className="care-detail">
-        <header><h3>{open.name}</h3><Petals count={totalPetals} /></header>
+        <header><h3>{toolName(chosen, toolLevel(garden, chosen))}</h3><Petals count={totalPetals} /></header>
         {ready ? (
           <>
             <p className="effect">

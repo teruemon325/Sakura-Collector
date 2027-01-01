@@ -2,7 +2,7 @@
 
 import { drawVisitor } from './drawVisitor';
 import { CARE_MS, drawCareScene, drawDecor } from './gardenArt';
-import type { AccessoryId, CareId, DecorId } from './garden';
+import type { AccessoryId, CareId, DecorId, VarietyId } from './garden';
 import type { SkinDef } from './types';
 import type { VisitorId } from './visitors';
 
@@ -128,14 +128,32 @@ function along(petals: number, points: [number, number][]) {
   return points[points.length - 1][1];
 }
 
-const PALETTES = {
-  day: ['#d9688f', '#ff9fc0', '#ffc6da', '#fff0f5'],
-  night: ['#9a5bb0', '#e88fc8', '#ffc0e4', '#fff0fb'],
-  gold: ['#c9781a', '#ffb52e', '#ffd968', '#fffbd6'],
+/** Shade, middle, light and highlight of the flowers. Only the original tree turns to gold. */
+const PALETTES: Record<VarietyId, Record<'day' | 'night' | 'gold', string[]>> = {
+  SOMEI: {
+    day: ['#d9688f', '#ff9fc0', '#ffc6da', '#fff0f5'],
+    night: ['#9a5bb0', '#e88fc8', '#ffc0e4', '#fff0fb'],
+    gold: ['#c9781a', '#ffb52e', '#ffd968', '#fffbd6'],
+  },
+  KAWAZU: {
+    day: ['#a92a63', '#e6508a', '#ff86b0', '#ffcadd'],
+    night: ['#7a2f86', '#cf4f9d', '#f888c2', '#ffd0ea'],
+    gold: ['#a92a63', '#ec568c', '#ff93b4', '#ffe3c4'],
+  },
+  SHIDARE: {
+    day: ['#cf6a9e', '#f7a3c8', '#ffcbe1', '#fff3f8'],
+    night: ['#7c5cb8', '#c792e0', '#ecc2f6', '#fdf0ff'],
+    gold: ['#cf6a8e', '#fba9b9', '#ffd3cf', '#fff5dd'],
+  },
+  YAE: {
+    day: ['#cf4f82', '#f57fa9', '#ffabc8', '#ffe0ea'],
+    night: ['#8c46a0', '#dd74bb', '#f8a8d9', '#ffe2f5'],
+    gold: ['#cf4f74', '#fb8b9f', '#ffb9b6', '#fff0d2'],
+  },
 };
 
 /** A soft clump of five-petalled flowers, stamped many times to form the crown. */
-function bloomStamp(colours: string[], tone: 0 | 1 | 2) {
+function bloomStamp(colours: string[], tone: 0 | 1 | 2, double: boolean) {
   const size = 96;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -165,6 +183,20 @@ function bloomStamp(colours: string[], tone: 0 | 1 | 2) {
       ctx.ellipse(0, -4.6, 3.1, 4.6, 0, 0, TAU);
       ctx.fill();
     }
+    if (double) {
+      // Ruffled layers of a many-petalled flower
+      for (const [layer, reach] of [[1, 6.6], [0, 4.4], [1, 2.4]]) {
+        for (let p = 0; p < 7; p++) {
+          ctx.rotate(TAU / 7 + 0.1);
+          ctx.fillStyle = colours[Math.min(3, tone + layer)];
+          ctx.beginPath();
+          ctx.ellipse(0, -reach, 2.5, 2.9, 0, 0, TAU);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle = tone ? '#e8588b' : colours[1];
     ctx.beginPath();
     ctx.arc(0, 0, 1.5, 0, TAU);
@@ -175,13 +207,13 @@ function bloomStamp(colours: string[], tone: 0 | 1 | 2) {
 }
 
 /** Paint the still part of the tree. Redrawn only when the petal total changes. */
-function paintTree(ctx: Ctx, petals: number) {
+function paintTree(ctx: Ctx, petals: number, variety: VarietyId) {
   const scale = along(petals, [[0, 0.5], [100, 0.62], [500, 0.74], [1000, 0.84], [3000, 0.95]]);
   const crown = along(petals, [[0, 0], [100, 0], [500, 0.06], [1000, 0.17], [3000, 0.8]]);
   const maxDepth = along(petals, [[0, 2], [100, 3.4], [500, 5], [1000, 6], [3000, 6]]);
   const gold = petals >= 10000;
   const night = petals >= 5000 && !gold;
-  const colours = gold ? PALETTES.gold : night ? PALETTES.night : PALETTES.day;
+  const colours = PALETTES[variety][gold ? 'gold' : night ? 'night' : 'day'];
   const bark = gold ? ['#6b3f1d', '#a86a2c', '#d79b4a'] : night ? ['#2b1f3f', '#4d3858', '#7a5c7e'] : ['#4a2f2c', '#7a5142', '#a87a5e'];
 
   ctx.save();
@@ -190,7 +222,7 @@ function paintTree(ctx: Ctx, petals: number) {
   ctx.beginPath();
   ctx.rect(-400, -500, 800, 504);
   ctx.clip();
-  const stamps = crown > 0 ? ([0, 1, 2] as const).map((tone) => bloomStamp(colours, tone)) : [];
+  const stamps = crown > 0 ? ([0, 1, 2] as const).map((tone) => bloomStamp(colours, tone, variety === 'YAE')) : [];
   const open = SHAPE.blooms.filter((b) => b.order < crown);
   const stamp = (tone: number, dx: number, dy: number, size: number) => {
     for (const b of open) {
@@ -202,7 +234,34 @@ function paintTree(ctx: Ctx, petals: number) {
       ctx.restore();
     }
   };
-  if (open.length) stamp(0, 3, 7, 1.25);
+  /** Long flowering twigs of the weeping cherry, falling from the crown. */
+  const weep = (part: 0 | 1) => {
+    if (variety !== 'SHIDARE') return;
+    open.forEach((b, i) => {
+      if (i % 2 !== part) return;
+      const length = Math.min(-b.y - 26 - b.lean * 13, 60 + b.order * 120 + Math.abs(b.x) * 0.35);
+      if (length < 24) return;
+      const out = Math.sign(b.x) * (8 + b.order * 16);
+      ctx.strokeStyle = part ? bark[2] : bark[1];
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.quadraticCurveTo(b.x + out, b.y + length * 0.25, b.x + out, b.y + length);
+      ctx.stroke();
+      const steps = Math.ceil(length / 9);
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const x = b.x + out * (1 - (1 - t) ** 2) + Math.sin(k * 2.1 + i) * 2.4;
+        const y = b.y + length * (0.5 * t * (1 - t) + t * t);
+        const r = (part ? 9.5 : 10.5) * (1 - t * 0.5);
+        ctx.drawImage(stamps[part ? (k % 3 ? 2 : 1) : 0], x - r, y - r, r * 2, r * 2);
+      }
+    });
+  };
+  if (open.length) {
+    stamp(0, 3, 7, 1.25);
+    weep(0);
+  }
 
   ctx.lineCap = 'round';
   // Young trees are proportionally slimmer.
@@ -237,15 +296,28 @@ function paintTree(ctx: Ctx, petals: number) {
   if (open.length) {
     stamp(1, 0, 0, 1.02);
     stamp(2, -4, -6, 0.68);
+    weep(1);
     // Sunlit crown above, soft shade beneath
     ctx.globalCompositeOperation = 'source-atop';
-    const light = ctx.createLinearGradient(0, -300, 0, -95);
+    const hem = variety === 'SHIDARE' ? 0 : -80;
+    const light = ctx.createLinearGradient(0, -300, 0, hem - 15);
     light.addColorStop(0, gold ? '#fffbe0a0' : '#ffffff8c');
     light.addColorStop(0.45, '#ffffff00');
     light.addColorStop(1, gold ? '#a8560f70' : night ? '#3b2a8078' : '#b8306a58');
     ctx.fillStyle = light;
-    ctx.fillRect(-300, -400, 600, 320);
+    ctx.fillRect(-300, -400, 600, 400 + hem);
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Kawazu flowers open together with fresh leaves
+  if (variety === 'KAWAZU') {
+    for (const b of open) {
+      if (b.order > crown * 0.3) continue;
+      ctx.fillStyle = b.lean > 3 ? '#8dbb4f' : '#b0cf62';
+      ctx.beginPath();
+      ctx.ellipse(b.x + 6, b.y + 4, 6.5, 2.7, b.lean, 0, TAU);
+      ctx.fill();
+    }
   }
 
   // Leaves on the sapling, buds from つぼみ until the flowers take over
@@ -282,6 +354,15 @@ function paintTree(ctx: Ctx, petals: number) {
   ctx.restore();
 }
 
+/** A small portrait of one variety in full bloom, for a square of `size` units. */
+export function paintVariety(ctx: Ctx, variety: VarietyId, size: number) {
+  ctx.save();
+  ctx.scale(size / TREE_WIDTH, size / TREE_WIDTH);
+  ctx.translate(0, 34);
+  paintTree(ctx, 3000, variety);
+  ctx.restore();
+}
+
 export interface TreeBackdrops {
   day: CanvasImageSource & { width: number; height: number };
   night: CanvasImageSource & { width: number; height: number };
@@ -291,22 +372,24 @@ export interface TreeBackdrops {
 export class TreePainter {
   private still = document.createElement('canvas');
   private petals = -1;
+  private variety: VarietyId = 'SOMEI';
   private visitors: VisitorId[] = [];
   private decor: DecorId[] = [];
   private care: { id: CareId; start: number; skin: SkinDef; accessory: AccessoryId | null } | null = null;
 
   constructor(private scale: number, private scenes: TreeBackdrops) {}
 
-  show(growth: number, visitors: VisitorId[], decor: DecorId[]) {
+  show(growth: number, variety: VarietyId, visitors: VisitorId[], decor: DecorId[]) {
     this.visitors = visitors;
     this.decor = decor;
-    if (growth === this.petals) return;
+    if (growth === this.petals && variety === this.variety) return;
     this.petals = growth;
+    this.variety = variety;
     this.still.width = TREE_WIDTH * this.scale;
     this.still.height = TREE_HEIGHT * this.scale;
     const ctx = this.still.getContext('2d')!;
     ctx.scale(this.scale, this.scale);
-    paintTree(ctx, growth);
+    paintTree(ctx, growth, variety);
   }
 
   playCare(id: CareId, skin: SkinDef, accessory: AccessoryId | null) {
@@ -468,11 +551,12 @@ export class TreePainter {
     });
 
     // Falling petals once the tree blossoms
+    const petalColours = PALETTES[this.variety][gold ? 'gold' : night ? 'night' : 'day'];
     const falling = petals < 500 ? 0 : petals < 3000 ? 7 : 18;
     for (let i = 0; i < falling; i++) {
       const t = (time * (0.018 + (i % 4) * 0.005) + i * 67) % (TREE_HEIGHT + 20);
       const x = 60 + ((i * 89) % 290) + Math.sin(time * 0.001 + i) * 20 + t * 0.12;
-      ctx.fillStyle = gold ? '#ffe98f' : i % 2 ? '#ffb5cf' : '#fff0f5';
+      ctx.fillStyle = petalColours[2 + (i % 2)];
       ctx.beginPath();
       ctx.ellipse(x, t - 10, 4.4, 2.2 * (0.45 + 0.55 * Math.abs(Math.cos(time * 0.002 + i))), i + time * 0.0012, 0, TAU);
       ctx.fill();

@@ -4,6 +4,9 @@ import type { SaveData, SkinId } from './types';
 import { getSkinById } from './types';
 
 export type CareId = 'WATER' | 'FERTILIZER' | 'SOIL' | 'MEDICINE' | 'PRUNE';
+export type VarietyId = 'SOMEI' | 'KAWAZU' | 'SHIDARE' | 'YAE';
+/** A variety to breed, or a care whose tool gets better. */
+export type ResearchId = VarietyId | CareId;
 export type DecorId = 'DANGO' | 'TEA' | 'LANTERNS' | 'KOINOBORI' | 'BRIDGE' | 'PAGODA';
 export type AccessoryId = 'RIBBON' | 'GLASSES' | 'SCARF' | 'STRAW_HAT' | 'WINGS';
 
@@ -50,10 +53,18 @@ export interface GardenState {
   placed: DecorId[];
   accessories: AccessoryId[];
   wearing: AccessoryId | null;
+  /** Varieties that can be grafted onto the tree. */
+  varieties: VarietyId[];
+  variety: VarietyId;
+  /** Improvements made to each care, 0 to MAX_TOOL. */
+  tools: Partial<Record<CareId, number>>;
+  /** One research at a time; `left` rounds of play finish it. */
+  research: { id: ResearchId; left: number } | null;
 }
 
 export const newGarden = (growth = 0): GardenState => ({
   growth, wish: 'WATER', softSoil: 0, decor: [], placed: [], accessories: [], wearing: null,
+  varieties: ['SOMEI'], variety: 'SOMEI', tools: {}, research: null,
 });
 
 export interface ShopItem<Id extends string> {
@@ -82,6 +93,80 @@ export const ACCESSORIES: ShopItem<AccessoryId>[] = [
   { id: 'WINGS', name: '桜の羽', text: '花びらを重ねた羽。気分は春の妖精。', price: 2500, stage: 4 },
 ];
 
+export interface VarietyDef {
+  id: VarietyId;
+  name: string;
+  text: string;
+  fact: string;
+  price: number;
+  rounds: number;
+  stage: number;
+}
+
+export const VARIETIES: VarietyDef[] = [
+  { id: 'SOMEI', name: '染井吉野', text: '淡いピンクの、おなじみの桜。', fact: '江戸時代の終わりごろから広まりました。接ぎ木で増やすので、日本中の染井吉野は同じ木の分身です。', price: 0, rounds: 0, stage: 0 },
+  { id: 'KAWAZU', name: '河津桜', text: '濃いピンクの、早起きな桜。', fact: '静岡県の河津町で見つかった桜です。2月ごろから咲きはじめ、1か月ほど楽しめます。', price: 600, rounds: 2, stage: 2 },
+  { id: 'SHIDARE', name: 'しだれ桜', text: '花の枝が、滝のように流れる桜。', fact: '枝がやわらかく垂れる桜です。長生きの木が多く、樹齢千年をこえるといわれる名木もあります。', price: 1500, rounds: 3, stage: 3 },
+  { id: 'YAE', name: '八重桜', text: '花びらが何枚も重なった、ふわふわの桜。', fact: '八重桜の「関山」は、1つの花に20〜50枚もの花びらがあります。塩漬けは桜湯に使われます。', price: 2500, rounds: 3, stage: 4 },
+];
+
+export const getVariety = (id: VarietyId) => VARIETIES.find((variety) => variety.id === id)!;
+
+export const MAX_TOOL = 2;
+/** Extra growth for each improvement. */
+export const TOOL_BONUS = 0.25;
+const TOOL_PREFIX = ['', '特製・', '名人の'];
+
+export const toolLevel = (garden: GardenState, id: CareId) => garden.tools[id] ?? 0;
+export const toolName = (id: CareId, level: number) => `${TOOL_PREFIX[level]}${getCare(id).name}`;
+
+/** What a research needs, or null when there is nothing left to find out. */
+export function researchPlan(garden: GardenState, id: ResearchId) {
+  const variety = VARIETIES.find((v) => v.id === id);
+  if (variety) {
+    return garden.varieties.includes(variety.id)
+      ? null
+      : { name: variety.name, price: variety.price, rounds: variety.rounds, stage: variety.stage };
+  }
+  const care = getCare(id as CareId);
+  const level = toolLevel(garden, care.id);
+  if (level >= MAX_TOOL) return null;
+  return {
+    name: toolName(care.id, level + 1),
+    price: [300, 1200][level],
+    rounds: level + 1,
+    stage: Math.max(care.stage, [1, 3][level]),
+  };
+}
+
+export function startResearch(save: SaveData, id: ResearchId): SaveData {
+  const { garden } = save;
+  const plan = researchPlan(garden, id);
+  if (!plan || garden.research || save.totalPetals < plan.price || treeStage(garden) < plan.stage) return save;
+  return { ...save, totalPetals: save.totalPetals - plan.price, garden: { ...garden, research: { id, left: plan.rounds } } };
+}
+
+/** One round of real play. Research never fails; `finished` names the new discovery. */
+export function advanceResearch(garden: GardenState): { garden: GardenState; finished: { id: ResearchId; name: string } | null } {
+  const { research } = garden;
+  if (!research) return { garden, finished: null };
+  if (research.left > 1) return { garden: { ...garden, research: { ...research, left: research.left - 1 } }, finished: null };
+  const { id } = research;
+  const name = researchPlan(garden, id)?.name ?? '';
+  const variety = VARIETIES.find((v) => v.id === id);
+  return {
+    garden: variety
+      ? { ...garden, research: null, varieties: [...garden.varieties, variety.id] }
+      : { ...garden, research: null, tools: { ...garden.tools, [id]: toolLevel(garden, id as CareId) + 1 } },
+    finished: { id, name },
+  };
+}
+
+/** Graft a known variety onto the tree. Its growth stays as it is. */
+export function graft(save: SaveData, id: VarietyId): SaveData {
+  return save.garden.varieties.includes(id) ? { ...save, garden: { ...save.garden, variety: id } } : save;
+}
+
 const pick = <T extends string>(raw: unknown, known: { id: T }[]): T[] =>
   known.filter(({ id }) => Array.isArray(raw) && raw.includes(id)).map(({ id }) => id);
 
@@ -92,7 +177,14 @@ export function readGarden(raw: unknown, totalPetals: number): GardenState {
   const count = (value: unknown) => (typeof value === 'number' && value > 0 ? Math.floor(value) : 0);
   const decor = pick(data.decor, DECORS);
   const accessories = pick(data.accessories, ACCESSORIES);
-  return {
+  const varieties = pick(data.varieties, VARIETIES);
+  if (!varieties.includes('SOMEI')) varieties.unshift('SOMEI');
+  const tools: GardenState['tools'] = {};
+  for (const { id } of CARES) {
+    const level = Math.min(MAX_TOOL, count(data.tools?.[id]));
+    if (level) tools[id] = level;
+  }
+  const garden: GardenState = {
     growth: count(data.growth),
     wish: CARES.find(({ id }) => id === data.wish)?.id ?? null,
     softSoil: Math.min(SOIL_CARES, count(data.softSoil)),
@@ -100,7 +192,15 @@ export function readGarden(raw: unknown, totalPetals: number): GardenState {
     placed: pick(data.placed, DECORS).filter((id) => decor.includes(id)),
     accessories,
     wearing: accessories.find((id) => id === data.wearing) ?? null,
+    varieties,
+    variety: varieties.find((id) => id === data.variety) ?? 'SOMEI',
+    tools,
+    research: null,
   };
+  const research = [...VARIETIES, ...CARES].find(({ id }) => id === data.research?.id);
+  const plan = research && researchPlan(garden, research.id);
+  if (plan) garden.research = { id: research.id, left: Math.max(1, Math.min(plan.rounds, count(data.research?.left))) };
+  return garden;
 }
 
 export const treeStage = (garden: GardenState) => getTreeProgress(garden.growth).index;
@@ -111,7 +211,7 @@ export function careOffer(garden: GardenState, id: CareId) {
   const price = care.base * TREE_SIZE[treeStage(garden)];
   const wished = garden.wish === id;
   const soft = garden.softSoil > 0 && id !== 'SOIL';
-  const growth = Math.round(price * care.rate * (wished ? WISH_BONUS : 1) * (soft ? SOIL_BONUS : 1));
+  const growth = Math.round(price * care.rate * (1 + TOOL_BONUS * toolLevel(garden, id)) * (wished ? WISH_BONUS : 1) * (soft ? SOIL_BONUS : 1));
   return { price, growth, wished, soft };
 }
 

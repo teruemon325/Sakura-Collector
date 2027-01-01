@@ -42,11 +42,12 @@ import {
   UpgradeChoice,
 } from './game/types';
 import { bankPetals, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
-import { AccessoryId, applyCare, buyAccessory, buyDecor, buySkin, CareId, DecorId, toggleAccessory, toggleDecor } from './game/garden';
+import { AccessoryId, applyCare, buyAccessory, buyDecor, buySkin, CareId, DecorId, graft, ResearchId, startResearch, toggleAccessory, toggleDecor, VarietyId } from './game/garden';
 import { getPlayerTitle } from './game/playerTitle';
 import { audioManager } from './game/audio';
 import { SakuraGameEngine } from './game/engine';
 import { GameControls } from './components/GameControls';
+import type { TreeTab } from './components/SakuraTree';
 import { LastResultInfo, ResultScreen } from './components/ResultScreen';
 import { Blossom, Panel, TitleScreen } from './components/TitleScreen';
 
@@ -126,6 +127,7 @@ export default function App() {
   }, []);
 
   const [startPanel, setStartPanel] = useState<Panel | null>(null);
+  const [startTab, setStartTab] = useState<TreeTab>('tree');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [lastResult, setLastResult] = useState<LastResultInfo | null>(null);
   const [waveBanner, setWaveBanner] = useState<WaveBannerInfo | null>(null);
@@ -218,7 +220,7 @@ export default function App() {
       },
       onGameOver: (res) => {
         const currentSave = saveDataRef.current;
-        const { nextSave, visit, titleGift, isNewRecord, newlyUnlockedSkins, rankPosition } = recordGameResult(
+        const { nextSave, visit, titleGift, finished, isNewRecord, newlyUnlockedSkins, rankPosition } = recordGameResult(
           currentSave,
           {
             mode: currentSave.selectedMode,
@@ -237,13 +239,14 @@ export default function App() {
           petalsBefore: currentSave.totalPetals,
           visit,
           titleGift,
+          finished,
           titleBefore: getPlayerTitle(currentSave.highScores).index,
           isNewRecord,
           newlyUnlockedSkins,
           rankPosition,
         });
         window.setTimeout(() => audioManager.playRankStamp(), 240);
-        if (newlyUnlockedSkins.length > 0) {
+        if (newlyUnlockedSkins.length > 0 || finished) {
           window.setTimeout(() => audioManager.playUnlock(), 620);
         }
         setGameState('GAMEOVER');
@@ -397,8 +400,9 @@ export default function App() {
     [bankRound, clearWaveBanner, startCountdown]
   );
 
-  const returnToTitle = (panel: Panel | null = null) => {
+  const returnToTitle = (panel: Panel | null = null, tab: TreeTab = 'tree') => {
     setStartPanel(panel);
+    setStartTab(tab);
     bankRound();
     clearCountdownTimers();
     clearWaveBanner();
@@ -431,6 +435,16 @@ export default function App() {
   const handleCare = (id: CareId) => {
     audioManager.playPowerup();
     updateSave((prev) => applyCare(prev, id));
+  };
+
+  const handleResearch = (id: ResearchId) => {
+    audioManager.playPowerup();
+    updateSave((prev) => startResearch(prev, id));
+  };
+
+  const handleGraft = (id: VarietyId) => {
+    audioManager.playUnlock();
+    updateSave((prev) => graft(prev, id));
   };
 
   const handleDecor = (id: DecorId) => {
@@ -486,8 +500,11 @@ export default function App() {
       onMode={handleSelectMode}
       onControls={handleSelectControlMode}
       startPanel={startPanel}
+      startTab={startTab}
       onSkin={handleSelectSkin}
       onCare={handleCare}
+      onResearch={handleResearch}
+      onGraft={handleGraft}
       onDecor={handleDecor}
       onAccessory={handleAccessory}
       onMute={toggleMute}
@@ -874,7 +891,7 @@ export default function App() {
                   onSkin={handleSelectSkin}
                   onRetry={() => startGame()}
                   onTitle={() => returnToTitle()}
-                  onTree={() => returnToTitle('tree')}
+                  onTree={(tab) => returnToTitle('tree', tab)}
                 />
               )}
             </AnimatePresence>

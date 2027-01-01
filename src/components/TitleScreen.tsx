@@ -8,8 +8,8 @@ import { getPlayerTitle } from '../game/playerTitle';
 import { PlayerTitlePanel } from './PlayerTitlePanel';
 import { ItemGuideList, RankingBoard } from './MenuPanels';
 import { Shop } from './Shop';
-import { AccessoryId, CareId, careOffer, DecorId } from '../game/garden';
-import { TreePanel } from './SakuraTree';
+import { AccessoryId, CareId, careOffer, DecorId, ResearchId, VarietyId } from '../game/garden';
+import { TreePanel, TreeTab } from './SakuraTree';
 import garden from '../assets/images/garden.webp';
 import portrait from '../assets/images/garden-tall.webp';
 import logo from '../assets/images/title.webp';
@@ -34,8 +34,11 @@ interface TitleProps {
   onMode: (mode: GameMode) => void;
   /** Menu to open at once, when coming from the results. */
   startPanel: Panel | null;
+  startTab: TreeTab;
   onSkin: (skin: SkinId) => void;
   onCare: (id: CareId) => void;
+  onResearch: (id: ResearchId) => void;
+  onGraft: (id: VarietyId) => void;
   onDecor: (id: DecorId) => void;
   onAccessory: (id: AccessoryId) => void;
   onControls: (controls: ControlMode) => void;
@@ -56,9 +59,9 @@ export function Blossom({ size = 24 }: { size?: number }) {
   </svg>;
 }
 
-type MenuActions = Pick<TitleProps, 'save' | 'onSkin' | 'onCare' | 'onDecor' | 'onAccessory' | 'onControls' | 'onVibration'>;
+type MenuActions = Pick<TitleProps, 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onControls' | 'onVibration'>;
 
-function GardenMenu({ panel, save, onClose, onSkin, onCare, onDecor, onAccessory, onControls, onVibration }: MenuActions & {
+function GardenMenu({ panel, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onControls, onVibration }: MenuActions & {
   panel: Panel;
   onClose: () => void;
 }) {
@@ -94,7 +97,7 @@ function GardenMenu({ panel, save, onClose, onSkin, onCare, onDecor, onAccessory
             </div>}
             <p>PCでは ← → で移動、Space でジャンプ、Shift でダッシュ、P で一時停止。</p>
           </>}
-          {panel === 'tree' && <TreePanel save={save} onCare={onCare} />}
+          {panel === 'tree' && <TreePanel save={save} startTab={startTab} onCare={onCare} onResearch={onResearch} onGraft={onGraft} />}
           {panel === 'shop' && <Shop save={save} onSkin={onSkin} onDecor={onDecor} onAccessory={onAccessory} />}
           {panel === 'ranks' && <>
             <PlayerTitlePanel highScores={save.highScores} />
