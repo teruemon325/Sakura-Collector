@@ -607,7 +607,7 @@ export default function App() {
                                   : 'text-stone-500'
                           }`}
                         >
-                          {hud.waveEvent === 'NORMAL' ? '移動・空中キャッチ' : hud.waveEventLabel}
+                          {hud.waveEvent === 'NORMAL' ? '動いてキャッチ' : hud.waveEventLabel}
                         </span>
                         <span className="font-mono text-stone-600 tabular-nums shrink-0">
                           {hud.waveProgress}/{hud.waveGoal}
@@ -824,8 +824,9 @@ export default function App() {
             </AnimatePresence>
           </div>
 
-          {(gameState === 'COUNTDOWN' || gameState === 'PLAYING') && (
+          {gameState !== 'GAMEOVER' && (
             <GameControls
+              disabled={gameState === 'PAUSED'}
               mode={saveData.controlMode}
               engine={engineRef}
               dashRemainingMs={hud.dashRemainingMs}

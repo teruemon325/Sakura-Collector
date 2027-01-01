@@ -5,6 +5,8 @@ import { SakuraGameEngine } from '../game/engine';
 
 interface GameControlsProps {
   mode: ControlMode;
+  /** Paused: keep the space so the playfield does not jump. */
+  disabled: boolean;
   engine: React.RefObject<SakuraGameEngine | null>;
   dashRemainingMs: number;
   slidePct: number;
@@ -12,7 +14,7 @@ interface GameControlsProps {
   onSlideEnd: () => void;
 }
 
-export function GameControls({ mode, engine, dashRemainingMs, slidePct, onSlide, onSlideEnd }: GameControlsProps) {
+export function GameControls({ mode, disabled, engine, dashRemainingMs, slidePct, onSlide, onSlideEnd }: GameControlsProps) {
   const [held, setHeld] = useState<'left' | 'right' | null>(null);
   const finger = useRef<number | null>(null);
 
@@ -33,7 +35,7 @@ export function GameControls({ mode, engine, dashRemainingMs, slidePct, onSlide,
   };
 
   return (
-    <div className={`game-controls controls-${mode}`}>
+    <div className={`game-controls controls-${mode}`} data-disabled={disabled}>
       {mode === 'BUTTONS' ? (
         <div
           className="dpad"
@@ -81,6 +83,7 @@ export function GameControls({ mode, engine, dashRemainingMs, slidePct, onSlide,
           <span>ジャンプ</span>
         </button>
       </div>
+      <p className="key-hint">← → 移動　Space ジャンプ　Shift ダッシュ　P 一時停止</p>
     </div>
   );
 }
