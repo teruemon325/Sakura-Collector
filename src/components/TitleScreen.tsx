@@ -112,7 +112,10 @@ export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onStart 
         </button>
       </header>
       <div className="garden-main">
-        <h1><img src={logo} alt="Sakura Collector" fetchPriority="high" /></h1>
+        <h1>
+          <img src={logo} alt="さくらキャッチ！" fetchPriority="high" />
+          <span>〜カゴロボと花びらあつめ〜</span>
+        </h1>
         <div className="garden-actions">
           <div className="modes">
             <div role="group" aria-label="ゲームモード">

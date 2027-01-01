@@ -86,10 +86,29 @@
 }
 .garden h1 {
   width: 100%;
-  transform: rotate(-5deg);
+  transform: rotate(-3deg);
+  container-type: inline-size;
+  text-align: center;
   filter: drop-shadow(0 6px 0 #67325030) drop-shadow(0 10px 13px #53345024);
 }
-.garden h1 img { width: 100%; }
+.garden h1 img { width: 84%; margin-inline: auto; }
+.garden h1 span {
+  display: block;
+  width: fit-content;
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 1cqw;
+  padding: .18em 1.65em .24em;
+  font-size: clamp(11px, 4.6cqw, 26px);
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: .06em;
+  white-space: nowrap;
+  color: #fffdf5;
+  background: linear-gradient(100deg, #ab225e, #da336e 50%, #ab225e);
+  clip-path: polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%);
+}
 .garden-actions {
   width: min(100%, 470px, 58dvh);
   display: grid;
@@ -282,7 +301,7 @@
 @media (orientation: landscape) and (max-height: 364px) {
   .garden { min-height: 316px; }
   .garden-main { width: min(48vw,280px); gap: 6px; }
-  .garden h1 { width: 45dvh; }
+  .garden h1 { width: 49dvh; }
   .garden-actions { gap: 9px; }
   .garden nav button { height: 32px; font-size: 10px; }
   .garden-bar { top: 5px; }
