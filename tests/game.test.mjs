@@ -161,6 +161,7 @@ const oldSave = {
 };
 const store = new Map();
 globalThis.localStorage = {
+  removeItem: (key) => store.delete(key),
   getItem: (key) => store.get(key) ?? null,
   setItem: (key, value) => store.set(key, value),
 };
@@ -346,4 +347,65 @@ test('research costs petals once, finishes by playing and unlocks for good', () 
   const { varieties, variety, tools, research, ...older } = newGarden(600);
   store.set('sakura_collector_save_v2', JSON.stringify({ ...save, garden: older }));
   assert.deepEqual(loadSaveData().garden, newGarden(600));
+});
+
+test('players keep separate saves, a guest can register later, and deleting removes one player only', async () => {
+  const users = await vite.ssrLoadModule('/src/game/users.ts');
+  const { persistSaveData, freshSave, hasProgress } = await vite.ssrLoadModule('/src/game/storage.ts');
+  const KEY = 'sakura_collector_save_v2';
+  store.clear();
+  users.forgetCurrentUser();
+  store.set(KEY, JSON.stringify(oldSave));
+  const guest = loadSaveData();
+  assert.equal(users.currentUserId(), null);
+  assert.equal(guest.totalPetals, 480);
+
+  // Starting over leaves the guest alone
+  const hana = users.addUser(' はな ', JSON.stringify(freshSave(guest)), false).user;
+  assert.equal(hana.name, 'はな');
+  assert.equal(hasProgress(loadSaveData()), false);
+  assert.equal(loadSaveData().isMuted, true);
+  persistSaveData({ ...loadSaveData(), totalPetals: 77 });
+  assert.equal(loadSaveData(null).totalPetals, 480);
+
+  // Taking over moves the guest's progress
+  const sora = users.addUser('そら', JSON.stringify(guest), true).user;
+  assert.deepEqual(loadSaveData(), guest);
+  assert.equal(hasProgress(loadSaveData(null)), false);
+  assert.equal(loadSaveData(hana.id).totalPetals, 77);
+
+  for (const bad of ['', '   ', 'はな', 'ゲスト', 'あ'.repeat(11)]) assert.ok(users.nameProblem(bad));
+  assert.equal(users.renameUser(hana.id, 'はなこ'), null);
+  assert.ok(users.renameUser(hana.id, 'そら'));
+
+  // The last player is still active after a reload
+  users.forgetCurrentUser();
+  assert.equal(users.currentUserId(), sora.id);
+  users.deleteUser(sora.id);
+  assert.equal(users.currentUserId(), null);
+  assert.equal(store.has(`${KEY}:${sora.id}`), false);
+  assert.deepEqual(users.listUsers().map((u) => u.name), ['はなこ']);
+  assert.equal(loadSaveData(hana.id).totalPetals, 77);
+
+  // A tab still holding a player deleted elsewhere must not write them back
+  users.switchUser(hana.id);
+  const open = loadSaveData();
+  store.set('sakura_collector_users_v1', JSON.stringify({ users: [], active: null }));
+  store.delete(`${KEY}:${hana.id}`);
+  persistSaveData(open);
+  assert.equal(store.has(`${KEY}:${hana.id}`), false);
+
+  // Full storage: nothing is lost and the guest stays
+  store.clear();
+  users.forgetCurrentUser();
+  store.set(KEY, JSON.stringify(oldSave));
+  const { setItem } = localStorage;
+  localStorage.setItem = () => { throw new Error('full'); };
+  assert.ok(users.addUser('みお', '{}', true).error);
+  localStorage.setItem = setItem;
+  assert.equal(loadSaveData().totalPetals, 480);
+  for (let i = 0; i < users.MAX_USERS; i++) assert.ok(users.addUser(`人${i}`, '{}', false).user);
+  assert.ok(users.addUser('もう一人', '{}', false).error);
+  store.clear();
+  users.forgetCurrentUser();
 });

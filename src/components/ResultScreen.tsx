@@ -36,6 +36,8 @@ interface ResultScreenProps {
   mode: GameMode;
   best: number;
   save: SaveData;
+  isGuest: boolean;
+  onRegister: () => void;
   onSkin: (skin: SkinId) => void;
   onRetry: () => void;
   onTitle: () => void;
@@ -64,7 +66,7 @@ function useCountUp(from: number, to: number, delay: number, duration = 900) {
   return value;
 }
 
-export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, save, onSkin, onRetry, onTitle, onTree }) => {
+export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, save, isGuest, onRegister, onSkin, onRetry, onTitle, onTree }) => {
   const rank = getBloomRank(result.score, mode);
   const { selectedSkin, garden: { wish, research } } = save;
   const player = getPlayerTitle(save.highScores);
@@ -175,6 +177,12 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, 
                   </button>
                 ))}
               </div>
+            </section>
+          )}
+          {isGuest && (result.isNewRecord || promoted) && (
+            <section className="result-register">
+              <p>いまはゲストです。<br />名前を登録して、記録を自分専用にしよう！</p>
+              <button type="button" onClick={onRegister}>登録する</button>
             </section>
           )}
         </div>

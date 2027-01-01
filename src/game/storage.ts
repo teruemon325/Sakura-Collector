@@ -2,8 +2,7 @@ import { advanceResearch, newGarden, nextWish, readGarden, ResearchId } from './
 import { getPlayerTitle } from './playerTitle';
 import { emptyVisitorLog, readVisitorLog, VisitResult, welcomeVisitor } from './visitors';
 import { GameMode, RankEntry, SaveData, SkinId, SKINS } from './types';
-
-const STORAGE_KEY = 'sakura_collector_save_v2';
+import { currentUserId, saveKey, userExists } from './users';
 
 const DEFAULT_SAVE: SaveData = {
   highScores: {
@@ -30,9 +29,9 @@ const DEFAULT_SAVE: SaveData = {
 /** Petals for a step up in the player title. */
 export const TITLE_GIFT = 100;
 
-export function loadSaveData(): SaveData {
+export function loadSaveData(userId = currentUserId()): SaveData {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(saveKey(userId));
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     const merged: SaveData = {
@@ -64,9 +63,20 @@ export function loadSaveData(): SaveData {
   }
 }
 
+/** A first save for a new player who starts over, keeping only how the device is set up. */
+export function freshSave({ isMuted, vibration, controlMode }: SaveData): SaveData {
+  return { ...structuredClone(DEFAULT_SAVE), isMuted, vibration, controlMode };
+}
+
+export const hasProgress = (save: SaveData) =>
+  save.totalPetals > 0 || save.garden.growth > 0 || Object.values(save.highScores).some((score) => score > 0);
+
 export function persistSaveData(data: SaveData): void {
+  const userId = currentUserId();
+  // Deleted from another tab: do not bring the save back.
+  if (!userExists(userId)) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(saveKey(userId), JSON.stringify(data));
   } catch {
     // Ignore quota or private-mode errors
   }

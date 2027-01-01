@@ -43,6 +43,7 @@ import {
 } from './game/types';
 import { bankPetals, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
 import { AccessoryId, applyCare, buyAccessory, buyDecor, buySkin, CareId, DecorId, graft, ResearchId, startResearch, toggleAccessory, toggleDecor, VarietyId } from './game/garden';
+import { currentUserId, switchUser, userExists } from './game/users';
 import { getPlayerTitle } from './game/playerTitle';
 import { audioManager } from './game/audio';
 import { SakuraGameEngine } from './game/engine';
@@ -113,6 +114,7 @@ export default function App() {
   const heldMoves = useRef(new Set<string>());
 
   const [saveData, setSaveData] = useState<SaveData>(() => loadSaveData());
+  const [userId, setUserId] = useState<string | null>(() => currentUserId());
   const saveDataRef = useRef(saveData);
   useEffect(() => {
     saveDataRef.current = saveData;
@@ -168,6 +170,16 @@ export default function App() {
     if (!petals) return;
     const next = bankPetals(saveDataRef.current, petals);
     saveDataRef.current = next;
+    setSaveData(next);
+  }, []);
+
+  /** Play as another user (null: guest), with that user's own save. */
+  const handleUser = useCallback((id: string | null) => {
+    switchUser(id);
+    const next = loadSaveData();
+    saveDataRef.current = next;
+    audioManager.setMuted(next.isMuted);
+    setUserId(currentUserId());
     setSaveData(next);
   }, []);
 
@@ -339,6 +351,15 @@ export default function App() {
     }
   }, [pause, startCountdown]);
 
+  // The current user was deleted in another tab: leave their round and continue as the guest.
+  useEffect(() => {
+    const onStorage = () => {
+      if (!userExists(currentUserId())) window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   // Keyboard controls
   useEffect(() => {
     const isMove = (key: string) => ['arrowleft', 'arrowright', 'a', 'd'].includes(key.toLowerCase());
@@ -499,6 +520,8 @@ export default function App() {
       save={saveData}
       onMode={handleSelectMode}
       onControls={handleSelectControlMode}
+      userId={userId}
+      onUser={handleUser}
       startPanel={startPanel}
       startTab={startTab}
       onSkin={handleSelectSkin}
@@ -888,6 +911,8 @@ export default function App() {
                   mode={currentMode}
                   best={currentModeBest}
                   save={saveData}
+                  isGuest={userId === null}
+                  onRegister={() => returnToTitle('users')}
                   onSkin={handleSelectSkin}
                   onRetry={() => startGame()}
                   onTitle={() => returnToTitle()}

@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen, Check, Crown, Gamepad2, Hand, Infinity as InfinityIcon, Play,
-  Medal, Smartphone, Store, TreeDeciduous, Trophy, Volume2, VolumeX, Wind, X,
+  Medal, Smartphone, Store, TreeDeciduous, Trophy, UserRound, Volume2, VolumeX, Wind, X,
 } from 'lucide-react';
 import { ControlMode, GameMode, MODE_META, SaveData, SkinId } from '../game/types';
 import { getPlayerTitle } from '../game/playerTitle';
 import { PlayerTitlePanel } from './PlayerTitlePanel';
 import { ItemGuideList, RankingBoard } from './MenuPanels';
 import { Shop } from './Shop';
+import { UserPanel } from './UserPanel';
+import { listUsers } from '../game/users';
 import { AccessoryId, CareId, careOffer, DecorId, ResearchId, VarietyId } from '../game/garden';
 import { TreePanel, TreeTab } from './SakuraTree';
 import garden from '../assets/images/garden.webp';
@@ -21,15 +23,20 @@ const modes = [
   { id: 'STORM', icon: Wind, hint: '強い風と雹をかわす、上級者向けの60秒！' },
 ] as const;
 
-const panels = {
+export type Panel = 'tree' | 'guide' | 'shop' | 'ranks' | 'users';
+const panels: Record<Panel, { name: string; icon: typeof Trophy }> = {
   tree: { name: '桜の木', icon: TreeDeciduous },
   guide: { name: '遊び方', icon: BookOpen },
   shop: { name: 'さくら屋', icon: Store },
   ranks: { name: 'ランキング', icon: Trophy },
+  users: { name: 'あそぶ人', icon: UserRound },
 };
-export type Panel = keyof typeof panels;
+/** The players' menu opens from the name tag instead. */
+const NAV: Panel[] = ['tree', 'guide', 'shop', 'ranks'];
 
 interface TitleProps {
+  userId: string | null;
+  onUser: (id: string | null) => void;
   save: SaveData;
   onMode: (mode: GameMode) => void;
   /** Menu to open at once, when coming from the results. */
@@ -59,9 +66,9 @@ export function Blossom({ size = 24 }: { size?: number }) {
   </svg>;
 }
 
-type MenuActions = Pick<TitleProps, 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onControls' | 'onVibration'>;
+type MenuActions = Pick<TitleProps, 'userId' | 'onUser' | 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onControls' | 'onVibration'>;
 
-function GardenMenu({ panel, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onControls, onVibration }: MenuActions & {
+function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onControls, onVibration }: MenuActions & {
   panel: Panel;
   onClose: () => void;
 }) {
@@ -99,6 +106,7 @@ function GardenMenu({ panel, save, startTab, onClose, onSkin, onCare, onResearch
           </>}
           {panel === 'tree' && <TreePanel save={save} startTab={startTab} onCare={onCare} onResearch={onResearch} onGraft={onGraft} />}
           {panel === 'shop' && <Shop save={save} onSkin={onSkin} onDecor={onDecor} onAccessory={onAccessory} />}
+          {panel === 'users' && <UserPanel userId={userId} save={save} onUser={onUser} />}
           {panel === 'ranks' && <>
             <PlayerTitlePanel highScores={save.highScores} />
             <RankingBoard saveData={save} mode={rankingMode} onChangeMode={setRankingMode} />
@@ -114,10 +122,16 @@ export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...acti
   const mode = save.selectedMode;
   const { title } = getPlayerTitle(save.highScores);
   // Sits on the mode card; short landscape screens show the copy in the top bar instead.
+  const userName = listUsers().find(({ id }) => id === actions.userId)?.name ?? 'ゲスト';
   const titleBadge = (
+    <div className="name-tags">
+    <button className="player-title user-tag" onClick={() => setPanel('users')} aria-label={`あそぶ人：${userName}。切り替えと登録`}>
+      <UserRound size={15} /><span>{userName}</span>
+    </button>
     <button className="player-title" onClick={() => setPanel('ranks')} aria-label={`称号：${title.name}。くわしく見る`}>
       <Medal size={16} />{title.name}
     </button>
+    </div>
   );
   const { wish } = save.garden;
   const wishReady = wish !== null && careOffer(save.garden, wish).price <= save.totalPetals;
@@ -166,7 +180,7 @@ export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...acti
             <Play fill="currentColor" size={25} />スタート
           </button>
           <nav aria-label="メニュー">
-            {(Object.keys(panels) as Panel[]).map(id => {
+            {NAV.map(id => {
               const { name, icon: Icon } = panels[id];
               return <button key={id} onClick={() => setPanel(id)}>
                 <Icon size={21} />
