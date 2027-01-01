@@ -29,33 +29,41 @@ const DEFAULT_SAVE: SaveData = {
 /** Petals for a step up in the player title. */
 export const TITLE_GIFT = 100;
 
+const MODES: GameMode[] = ['NORMAL', 'ENDLESS', 'STORM'];
+
+// A damaged save must never keep the game from opening: keep what is sound, drop the rest.
+const count = (value: unknown) => (typeof value === 'number' && value > 0 && Number.isFinite(value) ? value : 0);
+const list = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
+const ranking = (value: RankEntry[] | undefined) =>
+  list(value).filter((entry) => typeof entry?.score === 'number' && typeof entry.maxCombo === 'number');
+
 export function loadSaveData(userId = currentUserId()): SaveData {
   try {
     const raw = localStorage.getItem(saveKey(userId));
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const petals = count(parsed.totalPetals);
+    const unlockedSkins = Array.from(new Set<SkinId>(['CLASSIC', ...list(parsed.unlockedSkins).filter((id) => SKINS.some((s) => s.id === id))]));
     const merged: SaveData = {
       highScores: {
-        NORMAL: parsed.highScores?.NORMAL ?? 0,
-        ENDLESS: parsed.highScores?.ENDLESS ?? 0,
-        STORM: parsed.highScores?.STORM ?? 0,
+        NORMAL: count(parsed.highScores?.NORMAL),
+        ENDLESS: count(parsed.highScores?.ENDLESS),
+        STORM: count(parsed.highScores?.STORM),
       },
       rankings: {
-        NORMAL: Array.isArray(parsed.rankings?.NORMAL) ? parsed.rankings!.NORMAL : [],
-        ENDLESS: Array.isArray(parsed.rankings?.ENDLESS) ? parsed.rankings!.ENDLESS : [],
-        STORM: Array.isArray(parsed.rankings?.STORM) ? parsed.rankings!.STORM : [],
+        NORMAL: ranking(parsed.rankings?.NORMAL),
+        ENDLESS: ranking(parsed.rankings?.ENDLESS),
+        STORM: ranking(parsed.rankings?.STORM),
       },
-      totalPetals: typeof parsed.totalPetals === 'number' ? parsed.totalPetals : 0,
-      unlockedSkins: Array.isArray(parsed.unlockedSkins) && parsed.unlockedSkins.length > 0
-        ? Array.from(new Set<SkinId>(['CLASSIC', ...parsed.unlockedSkins]))
-        : ['CLASSIC'],
-      selectedSkin: parsed.selectedSkin ?? 'CLASSIC',
-      selectedMode: parsed.selectedMode ?? 'NORMAL',
-      controlMode: parsed.controlMode ?? 'BUTTONS',
+      totalPetals: petals,
+      unlockedSkins,
+      selectedSkin: unlockedSkins.find((id) => id === parsed.selectedSkin) ?? 'CLASSIC',
+      selectedMode: MODES.find((mode) => mode === parsed.selectedMode) ?? 'NORMAL',
+      controlMode: parsed.controlMode === 'SLIDE' ? 'SLIDE' : 'BUTTONS',
       isMuted: Boolean(parsed.isMuted),
       vibration: parsed.vibration !== false,
       visitors: readVisitorLog(parsed.visitors),
-      garden: readGarden(parsed.garden, typeof parsed.totalPetals === 'number' ? parsed.totalPetals : 0),
+      garden: readGarden(parsed.garden, petals),
     };
     return merged;
   } catch {

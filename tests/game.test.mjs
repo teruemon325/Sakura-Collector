@@ -479,3 +479,19 @@ test('rare varieties, inks and juice: each step needs the one before and is paid
   assert.deepEqual(changed.garden.dye, { basket: null, body: null });
   assert.deepEqual(changed.garden.inks, ['WAKAKUSA']);
 });
+
+test('a damaged save still opens, keeping what is sound', () => {
+  const KEY = 'sakura_collector_save_v2';
+  const fresh = (store.clear(), loadSaveData());
+  for (const raw of ['{abc', 'null', '[]', '7', JSON.stringify({
+    selectedSkin: 'XX', selectedMode: 'YY', controlMode: 'Q', totalPetals: '9', unlockedSkins: ['ZZ'],
+    rankings: { NORMAL: [null, 5, {}] }, highScores: { NORMAL: 'a', STORM: -4 }, garden: 5, visitors: 3,
+  })]) {
+    store.set(KEY, raw);
+    assert.deepEqual(loadSaveData(), fresh);
+  }
+  store.set(KEY, JSON.stringify({ ...oldSave, selectedMode: 'YY' }));
+  assert.equal(loadSaveData().totalPetals, oldSave.totalPetals);
+  assert.deepEqual(loadSaveData().highScores, oldSave.highScores);
+  store.clear();
+});
