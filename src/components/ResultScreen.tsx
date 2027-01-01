@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { RotateCcw, Sparkles } from 'lucide-react';
+import { Heart, Medal, RotateCcw, Sparkles } from 'lucide-react';
 import { GameMode, getBloomRank, getSkinById, MODE_META, SkinId } from '../game/types';
 import { getTreeGrowth, getTreeProgress } from '../game/tree';
+import { getPlayerTitle } from '../game/playerTitle';
+import { getVisitor, VisitorId, VisitResult } from '../game/visitors';
+import { VisitorPortrait } from './VisitorBook';
 import { Blossom } from './TitleScreen';
 import { RobotPreview } from './RobotPreview';
 import { TreeBar, TreeCanvas } from './SakuraTree';
@@ -12,6 +15,9 @@ export interface LastResultInfo {
   petalsCollected: number;
   /** Lifetime petals before this round. */
   petalsBefore: number;
+  visit: VisitResult | null;
+  /** Index of the player title before this round. */
+  titleBefore: number;
   maxCombo: number;
   durationSec: number;
   waveReached?: number;
@@ -24,6 +30,8 @@ interface ResultScreenProps {
   result: LastResultInfo;
   mode: GameMode;
   best: number;
+  highScores: Record<GameMode, number>;
+  visitors: VisitorId[];
   selectedSkin: SkinId;
   onSkin: (skin: SkinId) => void;
   onRetry: () => void;
@@ -51,10 +59,12 @@ function useCountUp(from: number, to: number, delay: number, duration = 900) {
   return value;
 }
 
-export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, selectedSkin, onSkin, onRetry, onTitle }) => {
+export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, highScores, visitors, selectedSkin, onSkin, onRetry, onTitle }) => {
   const rank = getBloomRank(result.score, mode);
   const petalsAfter = result.petalsBefore + result.petalsCollected;
   const { newStage, newGuests } = getTreeGrowth(result.petalsBefore, petalsAfter);
+  const player = getPlayerTitle(highScores);
+  const promoted = player.index > result.titleBefore;
   const score = useCountUp(0, result.score, 150);
   const petals = useCountUp(result.petalsBefore, petalsAfter, 700, 1100);
   const grown = newStage
@@ -106,10 +116,17 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, 
                 ? <>次の「{rank.nextTitle}」まで あと<b>{rank.pointsToNext.toLocaleString('ja-JP')}</b>点</>
                 : '最高ランク「伝説の夜桜」に到達！'}
             </p>
+            {promoted ? (
+              <motion.p className="promoted" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 1.3, type: 'spring' }}>
+                <Medal size={22} /><span><small>称号アップ！</small>{player.title.name}</span>
+              </motion.p>
+            ) : (
+              <p className="title-now"><Medal size={15} />称号 <b>{player.title.name}</b></p>
+            )}
           </section>
 
           <section className="result-tree">
-            <div className="tree-thumb"><TreeCanvas petals={petalsAfter} /></div>
+            <div className="tree-thumb"><TreeCanvas petals={petalsAfter} visitors={visitors} /></div>
             <div>
               <h3>桜の木<b>+{result.petalsCollected.toLocaleString('ja-JP')}枚</b></h3>
               <p>{getTreeProgress(petals).stage.name}・累計 {petals.toLocaleString('ja-JP')}枚</p>
@@ -121,6 +138,20 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, 
               </motion.p>
             )}
           </section>
+
+          {result.visit && (
+            <section className="result-visitor" data-new={result.visit.isNew}>
+              <VisitorPortrait id={result.visit.id} size={62} />
+              <div>
+                <h3>{getVisitor(result.visit.id).name}が遊びに来た！{result.visit.isNew && <em>はじめまして</em>}</h3>
+                <p>
+                  {result.visit.hearts && result.visit.hearts > 1
+                    ? <><Heart size={13} fill="currentColor" />もっとなかよくなった！</>
+                    : getVisitor(result.visit.id).story}
+                </p>
+              </div>
+            </section>
+          )}
 
           {result.newlyUnlockedSkins.length > 0 && (
             <section className="result-skins">

@@ -1,3 +1,4 @@
+import { emptyVisitorLog, readVisitorLog, VisitResult, welcomeVisitor } from './visitors';
 import { GameMode, RankEntry, SaveData, SkinId, SKINS } from './types';
 
 const STORAGE_KEY = 'sakura_collector_save_v2';
@@ -20,6 +21,7 @@ const DEFAULT_SAVE: SaveData = {
   controlMode: 'BUTTONS',
   isMuted: false,
   vibration: true,
+  visitors: emptyVisitorLog(),
 };
 
 export function loadSaveData(): SaveData {
@@ -47,6 +49,7 @@ export function loadSaveData(): SaveData {
       controlMode: parsed.controlMode ?? 'BUTTONS',
       isMuted: Boolean(parsed.isMuted),
       vibration: parsed.vibration !== false,
+      visitors: readVisitorLog(parsed.visitors),
     };
     return merged;
   } catch {
@@ -87,6 +90,7 @@ export function recordGameResult(
     waveReached?: number;
   }
 ): {
+  visit: VisitResult | null;
   nextSave: SaveData;
   isNewRecord: boolean;
   newlyUnlockedSkins: SkinId[];
@@ -136,6 +140,10 @@ export function recordGameResult(
     }
   }
 
+  const { log, visit } = welcomeVisitor(current.visitors, {
+    mode, petalsCollected, maxCombo, waveReached, totalPetals: nextTotalPetals,
+  });
+
   const nextSave: SaveData = {
     ...current,
     highScores: nextHighScores,
@@ -145,11 +153,13 @@ export function recordGameResult(
     },
     totalPetals: nextTotalPetals,
     unlockedSkins: Array.from(nextUnlocked),
+    visitors: log,
   };
 
   persistSaveData(nextSave);
 
   return {
+    visit,
     nextSave,
     isNewRecord,
     newlyUnlockedSkins,

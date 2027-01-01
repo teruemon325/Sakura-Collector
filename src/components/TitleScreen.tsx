@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen, Check, Crown, Gamepad2, Hand, Infinity as InfinityIcon, Play,
-  Shirt, Smartphone, TreeDeciduous, Trophy, Volume2, VolumeX, Wind, X,
+  Medal, Shirt, Smartphone, TreeDeciduous, Trophy, Volume2, VolumeX, Wind, X,
 } from 'lucide-react';
 import { ControlMode, GameMode, MODE_META, SaveData, SkinId, SKINS } from '../game/types';
+import { getPlayerTitle } from '../game/playerTitle';
+import { PlayerTitlePanel } from './PlayerTitlePanel';
 import { ItemGuideList, RankingBoard, SkinCloset } from './MenuPanels';
 import { RobotPreview } from './RobotPreview';
 import { TreePanel } from './SakuraTree';
@@ -84,9 +86,12 @@ function GardenMenu({ panel, save, onClose, onSkin, onControls, onVibration }: P
             </div>}
             <p>PCでは ← → で移動、Space でジャンプ、Shift でダッシュ、P で一時停止。</p>
           </>}
-          {panel === 'tree' && <TreePanel petals={save.totalPetals} />}
+          {panel === 'tree' && <TreePanel petals={save.totalPetals} visitors={save.visitors} />}
           {panel === 'skins' && <SkinCloset saveData={save} onSelectSkin={onSkin} />}
-          {panel === 'ranks' && <RankingBoard saveData={save} mode={rankingMode} onChangeMode={setRankingMode} />}
+          {panel === 'ranks' && <>
+            <PlayerTitlePanel highScores={save.highScores} />
+            <RankingBoard saveData={save} mode={rankingMode} onChangeMode={setRankingMode} />
+          </>}
         </div>
       </div>
     </dialog>
@@ -96,6 +101,13 @@ function GardenMenu({ panel, save, onClose, onSkin, onControls, onVibration }: P
 export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibration, onStart }: TitleProps) {
   const [panel, setPanel] = useState<Panel | null>(null);
   const mode = save.selectedMode;
+  const { title } = getPlayerTitle(save.highScores);
+  // Sits on the mode card; short landscape screens show the copy in the top bar instead.
+  const titleBadge = (
+    <button className="player-title" onClick={() => setPanel('ranks')} aria-label={`称号：${title.name}。くわしく見る`}>
+      <Medal size={16} />{title.name}
+    </button>
+  );
   const equipped = SKINS.find(skin => skin.id === save.selectedSkin) ?? SKINS[0];
   return (
     <main className="garden">
@@ -113,6 +125,7 @@ export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibrat
         <div className="counters">
           <span><Blossom /><small>累計</small>{save.totalPetals.toLocaleString('ja-JP')}<small>枚</small></span>
           <span><Crown size={22} fill="#ffcf45" stroke="#c77b21" /><small>ベスト</small>{save.highScores[mode].toLocaleString('ja-JP')}<small>pt</small></span>
+          {titleBadge}
         </div>
         <button className="sound" onClick={onMute} aria-label={save.isMuted ? '音をオンにする' : 'ミュートにする'}>
           {save.isMuted ? <VolumeX /> : <Volume2 />}
@@ -125,6 +138,7 @@ export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibrat
         </h1>
         <div className="garden-actions">
           <div className="modes">
+            {titleBadge}
             <div role="group" aria-label="ゲームモード">
               {modes.map(({ id, icon: Icon }) => (
                 <button key={id} className={`mode mode-${id}`} aria-pressed={id === mode} onClick={() => onMode(id)}>

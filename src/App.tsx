@@ -42,6 +42,7 @@ import {
   UpgradeChoice,
 } from './game/types';
 import { bankPetals, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
+import { getPlayerTitle } from './game/playerTitle';
 import { audioManager } from './game/audio';
 import { SakuraGameEngine } from './game/engine';
 import { GameControls } from './components/GameControls';
@@ -215,7 +216,7 @@ export default function App() {
       },
       onGameOver: (res) => {
         const currentSave = saveDataRef.current;
-        const { nextSave, isNewRecord, newlyUnlockedSkins, rankPosition } = recordGameResult(
+        const { nextSave, visit, isNewRecord, newlyUnlockedSkins, rankPosition } = recordGameResult(
           currentSave,
           {
             mode: currentSave.selectedMode,
@@ -232,6 +233,8 @@ export default function App() {
         setLastResult({
           ...res,
           petalsBefore: nextSave.totalPetals - res.petalsCollected,
+          visit,
+          titleBefore: getPlayerTitle(currentSave.highScores).index,
           isNewRecord,
           newlyUnlockedSkins,
           rankPosition,
@@ -838,6 +841,8 @@ export default function App() {
                   result={lastResult}
                   mode={currentMode}
                   best={currentModeBest}
+                  highScores={saveData.highScores}
+                  visitors={saveData.visitors.recent}
                   selectedSkin={saveData.selectedSkin}
                   onSkin={handleSelectSkin}
                   onRetry={() => startGame()}

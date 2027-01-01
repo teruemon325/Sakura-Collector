@@ -1,5 +1,8 @@
 // The cherry tree grows from the lifetime petal total already kept in the save.
 
+import { drawVisitor } from './drawVisitor';
+import type { VisitorId } from './visitors';
+
 export interface TreeStage {
   at: number;
   name: string;
@@ -272,7 +275,7 @@ export interface TreeBackdrops {
 export class TreePainter {
   private still: HTMLCanvasElement;
 
-  constructor(private petals: number, private scale: number, private scenes: TreeBackdrops) {
+  constructor(private petals: number, private scale: number, private scenes: TreeBackdrops, private visitors: VisitorId[] = []) {
     this.still = document.createElement('canvas');
     this.still.width = TREE_WIDTH * scale;
     this.still.height = TREE_HEIGHT * scale;
@@ -397,6 +400,19 @@ export class TreePainter {
         ctx.fill();
       }
     }
+
+    // The latest visitors enjoy the view
+    this.visitors.forEach((id, i) => {
+      const [x, y] = [[250, GROUND + 46], [146, GROUND + 50], [196, GROUND + 58]][i];
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = '#1f163030';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 20, 4.5, 0, 0, TAU);
+      ctx.fill();
+      drawVisitor(ctx, id, time + i * 900);
+      ctx.restore();
+    });
 
     // Falling petals once the tree blossoms
     const falling = petals < 500 ? 0 : petals < 3000 ? 7 : 18;

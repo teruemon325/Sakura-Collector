@@ -1,3 +1,5 @@
+import type { VisitorLog } from './visitors';
+
 export type GameState = 'START' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'GAMEOVER';
 
 export type GameMode = 'NORMAL' | 'ENDLESS' | 'STORM';
@@ -85,6 +87,7 @@ export interface SaveData {
   controlMode: ControlMode;
   isMuted: boolean;
   vibration: boolean;
+  visitors: VisitorLog;
 }
 
 export interface ActiveBuffs {
@@ -473,6 +476,11 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-amber-600',
   },
 ];
+
+/** Lowest score of each bloom rank, C to S+. */
+export const BLOOM_THRESHOLDS = Object.fromEntries(
+  (['NORMAL', 'ENDLESS', 'STORM'] as const).map((mode) => [mode, BLOOM_TIERS.map((tier) => tier.minScore[mode])]),
+) as Record<GameMode, number[]>;
 
 export function getBloomRank(score: number, mode: GameMode): BloomRank {
   let idx = 0;

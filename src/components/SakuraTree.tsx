@@ -1,6 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { getTreeProgress, TREE_HEIGHT, TREE_STAGES, TREE_WIDTH, TreePainter } from '../game/tree';
+import { VISITORS, VisitorId, VisitorLog } from '../game/visitors';
+import { VisitorBook } from './VisitorBook';
 import dayUrl from '../assets/images/sakura_bg_morning.webp';
 import goldUrl from '../assets/images/sakura_bg_sunset.webp';
 import nightUrl from '../assets/images/sakura_bg_night.webp';
@@ -14,7 +16,7 @@ function loadImage(src: string) {
   });
 }
 
-export function TreeCanvas({ petals }: { petals: number }) {
+export function TreeCanvas({ petals, visitors }: { petals: number; visitors: VisitorId[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current!;
@@ -26,7 +28,7 @@ export function TreeCanvas({ petals }: { petals: number }) {
     // The playfield already loaded these, so they normally come from the cache.
     Promise.all([dayUrl, nightUrl, goldUrl].map(loadImage)).then(([day, night, gold]) => {
       if (gone) return;
-      const painter = new TreePainter(petals, scale, { day, night, gold });
+      const painter = new TreePainter(petals, scale, { day, night, gold }, visitors);
       const ctx = canvas.getContext('2d')!;
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const draw = (time: number) => {
@@ -39,7 +41,7 @@ export function TreeCanvas({ petals }: { petals: number }) {
       gone = true;
       cancelAnimationFrame(frame);
     };
-  }, [petals]);
+  }, [petals, visitors]);
   return <canvas ref={ref} className="tree-canvas" role="img" aria-label={`桜の木：${getTreeProgress(petals).stage.name}`} />;
 }
 
@@ -55,12 +57,27 @@ export function TreeBar({ petals }: { petals: number }) {
   );
 }
 
-export function TreePanel({ petals }: { petals: number }) {
+export function TreePanel({ petals, visitors }: { petals: number; visitors: VisitorLog }) {
+  const [tab, setTab] = useState<'tree' | 'book'>('tree');
+  return (
+    <>
+      <div className="control-options tree-tabs">
+        <button type="button" aria-pressed={tab === 'tree'} onClick={() => setTab('tree')}>桜の木</button>
+        <button type="button" aria-pressed={tab === 'book'} onClick={() => setTab('book')}>
+          お客さん図鑑 {Object.keys(visitors.visits).length}/{VISITORS.length}
+        </button>
+      </div>
+      {tab === 'tree' ? <TreeView petals={petals} visitors={visitors.recent} /> : <VisitorBook log={visitors} />}
+    </>
+  );
+}
+
+function TreeView({ petals, visitors }: { petals: number; visitors: VisitorId[] }) {
   const { stage, index, nextGuest } = getTreeProgress(petals);
   return (
     <div className="tree-panel">
       <div className="tree-view">
-        <TreeCanvas petals={petals} />
+        <TreeCanvas petals={petals} visitors={visitors} />
         <strong>{stage.name}</strong>
       </div>
       <p className="tree-message">{stage.message}</p>

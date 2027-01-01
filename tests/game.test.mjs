@@ -166,7 +166,7 @@ globalThis.localStorage = {
 
 test('existing saves load unchanged under the same key', () => {
   store.set('sakura_collector_save_v2', JSON.stringify(oldSave));
-  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true });
+  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true, visitors: { visits: {}, recent: [], repeats: 0 } });
 });
 
 test('petals of an abandoned round are kept exactly once and add no score', () => {
@@ -207,4 +207,45 @@ test('the title theme loops on the in-game scale and never leaves a long silence
       assert.ok([0, 2, 4, 7, 9].includes(pitch));
     }
   }
+});
+
+test('player titles follow the best scores and reach 名人 and 伝説', async () => {
+  const { getPlayerTitle, PLAYER_TITLES } = await vite.ssrLoadModule('/src/game/playerTitle.ts');
+  const name = (NORMAL, ENDLESS, STORM) => getPlayerTitle({ NORMAL, ENDLESS, STORM }).title.name;
+  assert.equal(name(0, 0, 0), '花びら見習い');
+  assert.equal(name(150, 0, 0), 'かけだしキャッチャー');
+  assert.equal(name(1300, 1500, 2000), 'さくらキャッチ師範');
+  assert.equal(name(2600, 2000, 3600), 'さくらキャッチ名人');
+  assert.equal(name(2599, 99999, 99999), 'さくらキャッチ名人');
+  assert.equal(name(2600, 4000, 3600), '伝説の名人');
+  let last = -1;
+  for (let s = 0; s < 4000; s += 7) {
+    const { skill } = getPlayerTitle({ NORMAL: s, ENDLESS: s, STORM: s });
+    assert.ok(skill >= last);
+    last = skill;
+  }
+  assert.ok(PLAYER_TITLES.every((t, i) => !i || t.at > PLAYER_TITLES[i - 1].at));
+});
+
+test('visitors come after real play, and every one can be met without endless luck', async () => {
+  const { welcomeVisitor, emptyVisitorLog, readVisitorLog, VISITORS, friendship } = await vite.ssrLoadModule('/src/game/visitors.ts');
+  const idle = { mode: 'NORMAL', totalPetals: 99999, petalsCollected: 60, maxCombo: 0 };
+  assert.equal(welcomeVisitor(emptyVisitorLog(), idle).visit, null);
+
+  const beginner = { mode: 'NORMAL', totalPetals: 50, petalsCollected: 50, maxCombo: 9 };
+  const first = welcomeVisitor(emptyVisitorLog(), beginner, () => 0.99);
+  assert.ok(first.visit.isNew);
+  assert.ok(['SPARROW', 'CAT', 'FROG'].includes(first.visit.id));
+
+  // Unluckiest rolls: a new friend at least every third round.
+  let log = emptyVisitorLog();
+  const expert = { mode: 'ENDLESS', waveReached: 9, totalPetals: 20000, petalsCollected: 400, maxCombo: 90 };
+  for (let i = 0; i < VISITORS.length * 3; i++) {
+    log = welcomeVisitor(log, { ...expert, mode: i % 2 ? 'STORM' : 'ENDLESS' }, () => 0.999).log;
+  }
+  assert.equal(Object.keys(log.visits).length, VISITORS.length);
+  assert.equal(new Set(log.recent).size, 3);
+  assert.deepEqual([0, 1, 2, 3, 5, 6].map(friendship), [0, 1, 1, 2, 2, 3]);
+  assert.deepEqual(readVisitorLog(JSON.parse(JSON.stringify(log))), log);
+  assert.deepEqual(readVisitorLog({ visits: { CAT: 2, DRAGON: 5, FOX: 'x' }, recent: ['DRAGON', 'CAT'] }), { visits: { CAT: 2 }, recent: ['CAT'], repeats: 0 });
 });
