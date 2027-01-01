@@ -9,7 +9,7 @@ interface RobotPreviewProps {
 
 export const RobotPreview: React.FC<RobotPreviewProps> = ({ skin, size = 56, locked = false }) => {
   const c = skin.colors;
-  const uid = `robo-${skin.id}`;
+  const uid = React.useId();
 
   return (
     <svg

@@ -10,8 +10,8 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
       effect: '+1点',
       color: 'text-pink-600',
       icon: (
-        <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#ffb7c5] fill-current">
-          <path d="M12 2C12 2 4 10 4 16C4 20 8 22 12 22C16 22 20 20 20 16C20 10 12 2 12 2Z" />
+        <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#f66b9b] fill-current">
+          <path d="M10 7L7 3C0 10 7 19 16 22C20 15 20 3 13 2Z" />
         </svg>
       ),
     },
@@ -20,7 +20,7 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
       effect: '+5点',
       color: 'text-rose-600',
       icon: (
-        <svg viewBox="0 0 24 24" className="w-4 h-4 text-rose-500 fill-current">
+        <svg viewBox="0 0 24 24" className="w-4 h-4 p-0.5 rounded-full bg-amber-50 ring-1 ring-amber-500 text-rose-500 fill-current">
           <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
         </svg>
       ),
@@ -122,7 +122,7 @@ export const SkinCloset: React.FC<SkinClosetProps> = ({ saveData, onSelectSkin }
               type="button"
               disabled={!unlocked}
               onClick={() => unlocked && onSelectSkin(skin.id)}
-              className={`relative flex items-center gap-2 p-2 rounded-xl border text-left transition-all ${
+              className={`relative flex flex-col items-center gap-1 p-2 rounded-xl border text-center transition-all ${
                 selected
                   ? 'bg-pink-50/90 border-pink-400 shadow-xs'
                   : unlocked
@@ -131,15 +131,15 @@ export const SkinCloset: React.FC<SkinClosetProps> = ({ saveData, onSelectSkin }
               }`}
             >
               <div className="shrink-0">
-                <RobotPreview skin={skin} size={38} locked={!unlocked} />
+                <RobotPreview skin={skin} size={54} locked={!unlocked} />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1">
-                  <span className={`text-[11px] font-bold truncate ${unlocked ? 'text-stone-800' : 'text-stone-400'}`}>
+                <div className="flex items-center justify-center gap-1">
+                  <span className={`text-[11px] font-bold ${unlocked ? 'text-stone-800' : 'text-stone-400'}`}>
                     {skin.name}
                   </span>
-                  {selected && <Check className="w-3 h-3 text-pink-600 shrink-0" />}
-                  {!unlocked && <Lock className="w-3 h-3 text-stone-400 shrink-0" />}
+                  {selected && <Check className="absolute top-2 right-2 w-3.5 h-3.5 text-pink-600" />}
+                  {!unlocked && <Lock className="absolute top-2 right-2 w-3.5 h-3.5 text-stone-400" />}
                 </div>
                 <p className="text-[10px] text-stone-500 leading-tight mt-0.5">
                   {unlocked ? skin.subtitle : skin.unlockHint}

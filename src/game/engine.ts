@@ -1816,9 +1816,11 @@ export class SakuraGameEngine {
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = isNight ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.96)';
-      ctx.strokeText(ft.text, ft.x, ft.y);
+      const edge = ctx.measureText(ft.text).width / 2 + 5;
+      const x = Math.max(edge, Math.min(CANVAS_WIDTH - edge, ft.x));
+      ctx.strokeText(ft.text, x, ft.y);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.fillText(ft.text, x, ft.y);
       ctx.restore();
     }
 
@@ -2031,26 +2033,14 @@ export class SakuraGameEngine {
     ctx.ellipse(0, -this.ph / 2 - 14.5 + by, this.pw / 2 + 9.2 + bw, 3.6, 0, 0.05, Math.PI - 0.05);
     ctx.stroke();
 
-    // Cute decorative sakura blossom pinned on the side of the basket
-    ctx.save();
-    ctx.translate(this.pw / 2 + 5 + bw * 0.85, -this.ph / 2 - 9 + by);
-    ctx.fillStyle = '#fda4af';
-    for (let p = 0; p < 5; p++) {
-      const a = (p * Math.PI * 2) / 5;
-      ctx.beginPath();
-      ctx.ellipse(Math.cos(a) * 2.4, Math.sin(a) * 2.4, 2.2, 1.5, a, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(0, 0, 1.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // Match the flower on the title illustration.
+    this.drawBlossom(ctx, this.pw / 2 + 3 + bw * 0.85, -this.ph / 2 - 8 + by, 6.5);
+    if (this.skin.id === 'CLASSIC') this.drawBlossom(ctx, 0, this.ph / 2 - 10, 4.2);
 
     // --- Robot Face Visor Screen ---
     ctx.fillStyle = c.faceScreen;
     ctx.beginPath();
-    ctx.roundRect(-this.pw / 2 + 5, -this.ph / 2 + 19, this.pw - 10, 15.5, 5.5);
+    ctx.roundRect(-this.pw / 2 + 3, -this.ph / 2 + 17, this.pw - 6, 18, 6);
     ctx.fill();
 
     // Subtle glass sheen across visor
@@ -2124,93 +2114,110 @@ export class SakuraGameEngine {
     ctx.restore();
   }
 
+  private drawBlossom(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#ff7ea6';
+    ctx.strokeStyle = '#ffe5ee';
+    ctx.lineWidth = 0.7;
+    for (let p = 0; p < 5; p++) {
+      ctx.rotate(2 * Math.PI / 5);
+      ctx.beginPath();
+      ctx.ellipse(0, -size * 0.55, size * 0.32, size * 0.49, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffe07a';
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawItem(ctx: CanvasRenderingContext2D, item: FallingItem, isNight: boolean) {
     ctx.save();
     ctx.translate(item.x, item.y);
 
     if (item.type === 'PETAL') {
       ctx.rotate(item.rotation);
-      // Realistic gentle 3D tumbling flutter
-      const flutter = 0.62 + 0.38 * Math.abs(Math.cos(item.flutterPhase));
+      // The notched silhouette stays legible even edge-on against the cherry trees.
+      const flutter = 0.78 + 0.22 * Math.abs(Math.cos(item.flutterPhase));
       ctx.scale(1, flutter);
-
-      const s = item.size;
-      const pGrad = ctx.createRadialGradient(0, s * 0.35, 1, 0, s * 0.5, s * 1.15);
-      if (item.isFeverBonus) {
-        pGrad.addColorStop(0, '#fefce8');
-        pGrad.addColorStop(0.55, '#fde047');
-        pGrad.addColorStop(1, '#f59e0b');
-      } else {
-        pGrad.addColorStop(0, '#fff5f7');
-        pGrad.addColorStop(0.55, '#ffb7c5');
-        pGrad.addColorStop(1, '#f472b6');
-      }
-
-      if (isNight || item.isFeverBonus) {
-        ctx.shadowBlur = item.isFeverBonus ? 12 : 9;
-        ctx.shadowColor = item.isFeverBonus ? '#facc15' : '#fda4af';
-      }
-
-      ctx.fillStyle = pGrad;
+      const s = item.size + 1;
+      const petal = ctx.createLinearGradient(0, -s, 0, s);
+      petal.addColorStop(0, item.isFeverBonus ? '#fffdc1' : '#ffe7f1');
+      petal.addColorStop(0.55, item.isFeverBonus ? '#ffd13c' : '#ff7eb2');
+      petal.addColorStop(1, item.isFeverBonus ? '#ff8f19' : '#ea2e73');
+      ctx.fillStyle = petal;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.bezierCurveTo(-s * 0.95, -s * 0.55, -s * 0.85, s * 0.95, 0, s * 1.05);
-      ctx.bezierCurveTo(s * 0.85, s * 0.95, s * 0.95, -s * 0.55, 0, 0);
+      ctx.moveTo(-s * 0.12, -s * 0.48);
+      ctx.lineTo(-s * 0.38, -s * 0.82);
+      ctx.bezierCurveTo(-s, -s * 0.25, -s * 0.46, s * 0.65, s * 0.3, s);
+      ctx.bezierCurveTo(s * 0.65, s * 0.3, s * 0.78, -s * 0.82, s * 0.18, -s * 0.94);
+      ctx.closePath();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#fffafa';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
       ctx.fill();
-
-      // Subtle rose contour so pale petals pop over bright morning clouds
-      ctx.strokeStyle = item.isFeverBonus
-        ? 'rgba(180, 83, 9, 0.45)'
-        : isNight
-          ? 'rgba(255, 228, 230, 0.5)'
-          : 'rgba(190, 24, 93, 0.34)';
-      ctx.lineWidth = 0.95;
+      ctx.strokeStyle = item.isFeverBonus ? '#c86a08' : '#c43270';
+      ctx.lineWidth = 1.15;
       ctx.stroke();
-
-      // Delicate central petal vein
-      ctx.strokeStyle = item.isFeverBonus ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.55)';
-      ctx.lineWidth = 0.8;
+      ctx.fillStyle = '#fff9f4';
       ctx.beginPath();
-      ctx.moveTo(0, s * 0.2);
-      ctx.lineTo(0, s * 0.78);
-      ctx.stroke();
+      ctx.ellipse(-s * 0.34, -s * 0.23, 1.1, s * 0.24, 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      if (item.isFeverBonus) {
+        const gleam = 3 + Math.sin(this.ambientTime * 0.009 + item.swayPhase);
+        ctx.translate(s * 0.75, -s * 0.58);
+        ctx.fillStyle = '#fffad1';
+        ctx.beginPath();
+        ctx.moveTo(0, -gleam);
+        for (let i = 0; i < 4; i++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.quadraticCurveTo(0, 0, 0, -gleam);
+        }
+        ctx.fill();
+      }
     } else if (item.type === 'HEART') {
       ctx.rotate(Math.sin(item.swayPhase + item.y * 0.04) * 0.18);
       const pulse = 1 + 0.06 * Math.sin(this.ambientTime * 0.01 + item.swayPhase);
       ctx.scale(pulse, pulse);
 
-      const s = item.size * 0.88;
-      const hGrad = ctx.createRadialGradient(-s * 0.3, s * 0.1, 1, 0, s * 0.5, s * 1.4);
-      hGrad.addColorStop(0, '#fda4af');
-      hGrad.addColorStop(0.45, '#f43f5e');
-      hGrad.addColorStop(1, '#be123c');
-
-      ctx.shadowBlur = isNight ? 16 : 9;
-      ctx.shadowColor = 'rgba(244, 63, 94, 0.65)';
-      ctx.fillStyle = hGrad;
+      // A gold-edged charm keeps the rare heart distinct from a drifting petal.
+      const r = item.size + 2.5;
+      ctx.shadowBlur = isNight ? 13 : 6;
+      ctx.shadowColor = '#e85176';
+      ctx.fillStyle = '#fff5dc';
+      ctx.strokeStyle = '#e99023';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(0, s / 2);
-      ctx.bezierCurveTo(-s, -s, -s * 1.5, s / 2, 0, s * 1.5);
-      ctx.bezierCurveTo(s * 1.5, s / 2, s, -s, 0, s / 2);
+      ctx.arc(0, 0, r, 0, 2 * Math.PI);
       ctx.fill();
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-      ctx.lineWidth = 1.1;
       ctx.stroke();
-
-      // Glossy highlight dot
       ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.scale(r, r);
+      const heart = ctx.createLinearGradient(0, -0.6, 0, 0.68);
+      heart.addColorStop(0, '#ff7589');
+      heart.addColorStop(0.45, '#ff214e');
+      heart.addColorStop(1, '#c41142');
+      ctx.fillStyle = heart;
       ctx.beginPath();
-      ctx.ellipse(-s * 0.38, s * 0.25, s * 0.22, s * 0.12, -0.5, 0, Math.PI * 2);
+      ctx.moveTo(0, -0.32);
+      ctx.bezierCurveTo(-0.55, -1.04, -1.32, -0.12, 0, 0.72);
+      ctx.bezierCurveTo(1.32, -0.12, 0.55, -1.04, 0, -0.32);
+      ctx.fill();
+      ctx.fillStyle = '#fffc';
+      ctx.beginPath();
+      ctx.ellipse(-0.39, -0.31, 0.14, 0.09, -0.56, 0, 2 * Math.PI);
       ctx.fill();
     } else if (item.type === 'HAIL') {
-      const s = item.size * 0.85;
+      const s = item.size * 1.15;
 
       // Crisp falling ice-wind trail above hail for instant hazard recognition
       const trailGrad = ctx.createLinearGradient(0, -s * 2.4, 0, -s * 0.5);
       trailGrad.addColorStop(0, 'rgba(226, 232, 240, 0)');
-      trailGrad.addColorStop(1, 'rgba(186, 230, 253, 0.65)');
+      trailGrad.addColorStop(1, 'rgba(84, 80, 190, 0.85)');
       ctx.strokeStyle = trailGrad;
       ctx.lineWidth = 2.2;
       ctx.lineCap = 'round';
@@ -2222,7 +2229,8 @@ export class SakuraGameEngine {
       // Faceted ice crystal diamond
       const iceGrad = ctx.createLinearGradient(-s, -s, s, s);
       iceGrad.addColorStop(0, '#f0f9ff');
-      iceGrad.addColorStop(0.5, '#7dd3fc');
+      iceGrad.addColorStop(0.48, '#56baf8');
+      iceGrad.addColorStop(0.52, '#6259c8');
       iceGrad.addColorStop(1, '#334155');
 
       ctx.shadowBlur = 8;
@@ -2236,11 +2244,14 @@ export class SakuraGameEngine {
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = '#0f172a';
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = 1.2;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 4;
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#29255d';
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
       // Inner crystal specular facet
       ctx.shadowBlur = 0;

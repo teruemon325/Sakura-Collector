@@ -48,9 +48,7 @@ import { loadSaveData, persistSaveData, recordGameResult } from './game/storage'
 import { audioManager } from './game/audio';
 import { SakuraGameEngine } from './game/engine';
 import { RobotPreview } from './components/RobotPreview';
-import { ItemGuideList, RankingBoard, SkinCloset } from './components/MenuPanels';
-
-type MenuTab = 'GUIDE' | 'SKINS' | 'RANKING';
+import { Blossom, TitleScreen } from './components/TitleScreen';
 
 const INITIAL_HUD: HudSnapshot = {
   score: 0,
@@ -138,8 +136,6 @@ export default function App() {
     renderGameState(next);
   }, []);
 
-  const [menuTab, setMenuTab] = useState<MenuTab>('GUIDE');
-  const [rankingModeView, setRankingModeView] = useState<GameMode>(saveData.selectedMode);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [lastResult, setLastResult] = useState<LastResultInfo | null>(null);
   const [waveBanner, setWaveBanner] = useState<WaveBannerInfo | null>(null);
@@ -372,7 +368,6 @@ export default function App() {
   };
 
   const handleSelectMode = (mode: GameMode) => {
-    setRankingModeView(mode);
     updateSave((prev) => ({ ...prev, selectedMode: mode }));
   };
 
@@ -429,25 +424,27 @@ export default function App() {
     ? `あと${(Math.ceil(hud.dashRemainingMs / 100) / 10).toFixed(1)}秒`
     : 'ダッシュ';
   const currentMode = saveData.selectedMode;
-  const currentSkin = getSkinById(saveData.selectedSkin);
   const currentModeBest = saveData.highScores[currentMode] ?? 0;
 
-  return (
-    <div className="min-h-dvh w-full bg-gradient-to-b from-[#fdf5f7] via-[#fbf7f8] to-[#f3e8ed] text-stone-800 flex flex-col items-center justify-center px-3 py-3 sm:py-5 select-none">
-      <div className="w-full max-w-[390px] lg:max-w-[840px] lg:grid lg:grid-cols-[410px_1fr] lg:gap-7 lg:items-start">
-        {/* LEFT / PRIMARY COLUMN: Game Stage */}
-        <div className="flex flex-col items-center w-full">
-          {/* Clean Top Utility Bar (Placed ABOVE canvas so Mute/Pause never overlap Timer!) */}
-          <header className="w-full flex items-center justify-between gap-3 mb-2 px-1">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <h1 className="text-lg sm:text-xl font-serif italic font-bold text-pink-600 tracking-tight whitespace-nowrap">
-                Sakura Collector
-              </h1>
-              <span className="text-[10px] text-stone-400 font-medium whitespace-nowrap hidden sm:inline">
-                {MODE_META[currentMode].label}
-              </span>
-            </div>
+  if (gameState === 'START') {
+    return <TitleScreen
+      save={saveData}
+      onMode={handleSelectMode}
+      onControls={handleSelectControlMode}
+      onSkin={handleSelectSkin}
+      onMute={toggleMute}
+      onStart={() => startGame()}
+    />;
+  }
 
+  return (
+    <main className="play-field" data-phase={hud.phaseName}>
+      <div className="game-unit">
+        <div className="game-layout">
+          <header className="w-full flex items-center justify-between gap-3 mb-2 px-1">
+            <h1 className="flex items-center gap-1.5 font-bold text-sm">
+              <Blossom size={22} />{MODE_META[currentMode].label}
+            </h1>
             <div className="flex items-center gap-1.5 shrink-0">
               {(gameState === 'PLAYING' || gameState === 'PAUSED') && (
                 <button
@@ -475,7 +472,7 @@ export default function App() {
           </header>
 
           {/* Canvas Frame */}
-          <div className={`relative w-full aspect-[4/5] ${gameState === 'START' ? 'min-h-[min(550px,calc(100dvh-132px))]' : ''} bg-white/90 p-1.5 rounded-[22px] shadow-[0_18px_45px_-18px_rgba(190,24,93,0.28)] ring-1 ring-pink-200/70 overflow-hidden`}>
+          <div className="game-frame relative w-full aspect-[4/5] overflow-hidden">
             <canvas
               ref={canvasRef}
               width={CANVAS_WIDTH}
@@ -484,7 +481,7 @@ export default function App() {
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
               onPointerCancel={handleCanvasPointerUp}
-              className="w-full h-full rounded-[16px] block touch-none"
+              className="w-full h-full rounded-[17px] block touch-none"
             />
 
             {hud.isFever && gameState === 'PLAYING' && (
@@ -493,13 +490,11 @@ export default function App() {
 
             {/* IN-GAME HUD (Crisp, non-overlapping, mobile-safe) */}
             {(gameState === 'COUNTDOWN' || gameState === 'PLAYING' || gameState === 'PAUSED') && (
-              <div className="absolute top-3 left-3 right-3 pointer-events-none flex flex-col gap-1.5">
+              <div className="game-hud absolute top-3 left-3 right-3 pointer-events-none flex flex-col gap-1.5">
                 <div className="flex items-start justify-between gap-2">
                   {/* Score & Combo */}
                   <div className="bg-white/92 backdrop-blur-xs px-2.5 py-1.5 rounded-xl border border-white/80 shadow-sm flex items-center gap-2">
-                    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-pink-400 fill-current shrink-0">
-                      <path d="M12 2C12 2 4 10 4 16C4 20 8 22 12 22C16 22 20 20 20 16C20 10 12 2 12 2Z" />
-                    </svg>
+                    <Blossom size={19} />
                     <div>
                       <div className="text-[9px] text-stone-400 font-semibold leading-none mb-0.5">
                         スコア
@@ -507,7 +502,7 @@ export default function App() {
                       <div className="flex items-baseline gap-1.5">
                         <span
                           key={hud.score}
-                          className="text-sm font-mono font-bold text-stone-800 leading-none tabular-nums"
+                          className="score-number text-sm font-mono font-bold text-stone-800 leading-none tabular-nums"
                         >
                           {hud.score}
                         </span>
@@ -719,118 +714,6 @@ export default function App() {
 
             {/* OVERLAYS */}
             <AnimatePresence>
-              {/* START MENU OVERLAY */}
-              {gameState === 'START' && (
-                <motion.div
-                  key="start-overlay"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="absolute inset-0 bg-white/76 backdrop-blur-md z-20 flex flex-col"
-                >
-                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y space-y-2 p-2.5 sm:p-3.5">
-                    {/* Equipped Robot & Mode Selector */}
-                    <div className="flex items-center justify-between gap-2 bg-white/95 p-2.5 rounded-xl border border-pink-100">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <RobotPreview skin={currentSkin} size={42} />
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-stone-800 truncate">
-                            {currentSkin.name}
-                          </div>
-                          <div className="text-[10px] text-stone-500 flex items-center gap-1.5 tabular-nums">
-                            <span>ベスト {currentModeBest}pt</span>
-                            <span aria-hidden="true">·</span>
-                            <span>累計 {saveData.totalPetals}枚</span>
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setMenuTab(menuTab === 'SKINS' ? 'GUIDE' : 'SKINS')}
-                        className="text-[11px] font-semibold text-pink-600 hover:text-pink-700 px-2.5 py-1.5 rounded-lg bg-pink-50 whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        {menuTab === 'SKINS' ? '戻る' : 'きせかえ'}
-                      </button>
-                    </div>
-
-                    {/* Mode Segmented Selector */}
-                    <div>
-                      <div className="grid grid-cols-3 gap-1 p-1 bg-stone-100 rounded-xl">
-                        {(['NORMAL', 'ENDLESS', 'STORM'] as GameMode[]).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => handleSelectMode(m)}
-                            className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                              currentMode === m
-                                ? 'bg-white text-pink-600 shadow-xs'
-                                : 'text-stone-500 hover:text-stone-800'
-                            }`}
-                          >
-                            {MODE_META[m].label}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="text-[11px] text-stone-500 mt-1.5 px-1 leading-snug">
-                        {MODE_META[currentMode].summary}
-                      </p>
-                    </div>
-
-                    {/* Tabs: Guide / Skins / Ranking */}
-                    <div>
-                      <div className="flex items-center justify-between gap-1 border-b border-stone-200/80 mb-2.5 px-1">
-                        {(
-                          [
-                            { id: 'GUIDE', label: '遊び方' },
-                            { id: 'SKINS', label: `きせかえ (${saveData.unlockedSkins.length}/6)` },
-                            { id: 'RANKING', label: 'ランキング' },
-                          ] as { id: MenuTab; label: string }[]
-                        ).map((tab) => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setMenuTab(tab.id)}
-                            className={`pb-1.5 text-[11px] font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                              menuTab === tab.id
-                                ? 'border-pink-500 text-pink-600'
-                                : 'border-transparent text-stone-400 hover:text-stone-700'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {menuTab === 'GUIDE' && <ItemGuideList mode={currentMode} />}
-                      {menuTab === 'SKINS' && (
-                        <SkinCloset saveData={saveData} onSelectSkin={handleSelectSkin} />
-                      )}
-                      {menuTab === 'RANKING' && (
-                        <RankingBoard
-                          saveData={saveData}
-                          mode={rankingModeView}
-                          onChangeMode={setRankingModeView}
-                          compact
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Primary CTA */}
-                  <div className="shrink-0 px-3 py-2 bg-white/95 border-t border-pink-100">
-                    <button
-                      type="button"
-                      onClick={() => startGame()}
-                      className="w-full min-h-11 bg-stone-900 hover:bg-pink-600 text-white rounded-xl font-bold text-xs tracking-wider transition-colors shadow-md active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Play size={15} className="fill-current" />
-                      {MODE_META[currentMode].label}でスタート
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-
               {/* NON-STOP WAVE CLEAR TOAST (Never pauses gameplay!) */}
               {gameState === 'PLAYING' && waveBanner && (
                 <motion.div
@@ -882,7 +765,7 @@ export default function App() {
                     initial={{ scale: 0.94, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     exit={{ scale: 0.94, opacity: 0 }}
-                    className="bg-white rounded-2xl p-5 w-full max-w-[256px] text-center shadow-xl border border-pink-100"
+                    className="pause-panel bg-white rounded-2xl p-5 w-full max-w-[256px] text-center shadow-xl border border-pink-100"
                   >
                     <h2 className="text-base font-bold text-stone-800 mb-1">一時停止</h2>
                     <p className="text-[11px] text-stone-500 mb-4 tabular-nums">
@@ -929,18 +812,23 @@ export default function App() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.2 }}
-                    className="absolute inset-0 bg-white/92 backdrop-blur-md z-30 p-3 flex flex-col items-center overflow-y-auto touch-pan-y overscroll-contain"
+                    className="results absolute inset-0 backdrop-blur-md z-30 p-3 flex flex-col items-center overflow-y-auto touch-pan-y overscroll-contain"
                   >
                     <motion.div
                       initial={{ scale: 0.92, y: 12 }}
                       animate={{ scale: 1, y: 0 }}
-                      className="w-full max-w-[300px] text-center my-auto shrink-0"
+                      className="text-center my-auto shrink-0"
                     >
+                      <div className="result-mascot">
+                        <Sparkles size={20} />
+                        <RobotPreview skin={getSkinById(saveData.selectedSkin)} size={78} />
+                        <Sparkles size={20} />
+                      </div>
                       {/* Header + Japanese Hanko Bloom Rank Stamp */}
                       <div className="flex items-center justify-between gap-3 mb-3 px-1">
                         <div className="text-left">
-                          <h2 className="text-2xl font-serif italic font-bold text-pink-600 leading-tight">
-                            おわり
+                          <h2 className="flex gap-1 items-center text-xl font-bold text-pink-600 leading-tight">
+                            <Blossom /> リザルト
                           </h2>
                           <div className="text-[11px] text-stone-500 mt-0.5">
                             {MODE_META[currentMode].label}
@@ -1064,14 +952,10 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setMenuTab('RANKING');
-                            setRankingModeView(currentMode);
-                            setGameState('START');
-                          }}
+                          onClick={returnToTitle}
                           className="w-full py-2 text-stone-500 hover:text-stone-800 text-xs font-semibold transition-colors cursor-pointer"
                         >
-                          タイトル・きせかえへ
+                          タイトルに戻る
                         </button>
                       </div>
                     </motion.div>
@@ -1082,7 +966,7 @@ export default function App() {
           </div>
 
           {/* MOBILE & TOUCH CONTROLS (Visible during COUNTDOWN & PLAYING so thumbs are ready!) */}
-          <div className="w-full mt-2.5 space-y-2">
+          <div className="game-controls w-full mt-2.5 space-y-2">
             {(gameState === 'COUNTDOWN' || gameState === 'PLAYING') && (
               <>
                 {saveData.controlMode === 'BUTTONS' ? (
@@ -1126,7 +1010,7 @@ export default function App() {
                       type="button"
                       aria-label="ジャンプ"
                       onPointerDown={() => engineRef.current?.triggerJump()}
-                      className="h-14 bg-pink-500 active:bg-pink-600 text-white rounded-xl shadow-sm flex flex-col items-center justify-center active:scale-95 transition-transform touch-none cursor-pointer"
+                      className="jump h-14 bg-pink-500 active:bg-pink-600 text-white rounded-xl shadow-sm flex flex-col items-center justify-center active:scale-95 transition-transform touch-none cursor-pointer"
                     >
                       <div className="w-0 h-0 border-x-[8px] border-x-transparent border-b-[11px] border-b-white mb-0.5" />
                       <span className="text-[10px] font-bold">ジャンプ</span>
@@ -1168,7 +1052,7 @@ export default function App() {
                       <button
                         type="button"
                         onPointerDown={() => engineRef.current?.triggerJump()}
-                        className="h-11 bg-pink-500 active:bg-pink-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-transform touch-none cursor-pointer"
+                        className="jump h-11 bg-pink-500 active:bg-pink-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-transform touch-none cursor-pointer"
                       >
                         2段ジャンプ
                       </button>
@@ -1179,8 +1063,8 @@ export default function App() {
             )}
 
             {/* Control Mode Switcher (Compact, accessible before & during play) */}
-            <div className="flex items-center justify-between px-1 text-[11px] text-stone-500">
-              <span className="hidden sm:inline">PC: ←→/AD移動 · ↑/Space 2段ジャンプ · Shift ダッシュ</span>
+            <div className="control-strip flex items-center justify-between text-[11px]">
+              <span className="hidden sm:inline">← → 移動　Space ジャンプ　Shift ダッシュ</span>
               <span className="sm:hidden">操作スタイル</span>
               <div className="inline-flex items-center gap-0.5 p-0.5 bg-stone-200/70 rounded-lg">
                 <button
@@ -1211,79 +1095,7 @@ export default function App() {
             </div>
           </div>
         </div>
-
-        {/* RIGHT COLUMN (Desktop Companion Panel — gives spacious desktop presence!) */}
-        <aside className="hidden lg:flex flex-col gap-5 pt-11">
-          {/* Equipped Skin & Lifetime Progress */}
-          <section className="bg-white rounded-2xl p-5 border border-stone-200/80 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <RobotPreview skin={currentSkin} size={52} />
-                <div>
-                  <div className="text-xs text-stone-400 font-medium">現在のロボット</div>
-                  <div className="text-base font-bold text-stone-800">{currentSkin.name}</div>
-                  <div className="text-xs text-stone-500">{currentSkin.subtitle}</div>
-                </div>
-              </div>
-              <div className="text-right tabular-nums">
-                <div className="text-xs text-stone-400 font-medium">累計花びら</div>
-                <div className="text-xl font-mono font-bold text-pink-600">
-                  {saveData.totalPetals}
-                </div>
-                <div className="text-[11px] text-stone-400">
-                  スキン {saveData.unlockedSkins.length} / 6 解放
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-stone-100 grid grid-cols-3 gap-2 text-center">
-              {(['NORMAL', 'ENDLESS', 'STORM'] as GameMode[]).map((m) => (
-                <div key={m} className="bg-stone-50/80 rounded-xl py-2 px-2">
-                  <div className="text-[10px] text-stone-400 font-semibold">
-                    {MODE_META[m].label}
-                  </div>
-                  <div className="text-sm font-mono font-bold text-stone-800 tabular-nums mt-0.5">
-                    {saveData.highScores[m]}
-                    <span className="text-[10px] font-normal text-stone-400 ml-0.5">pt</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Desktop Rankings */}
-          <section className="bg-white rounded-2xl p-5 border border-stone-200/80">
-            <RankingBoard
-              saveData={saveData}
-              mode={rankingModeView}
-              onChangeMode={setRankingModeView}
-            />
-          </section>
-
-          {/* Quick Controls Reference */}
-          <section className="bg-white rounded-2xl p-5 border border-stone-200/80 space-y-2.5">
-            <h2 className="text-xs font-bold text-stone-700">キーボード操作</h2>
-            <div className="grid grid-cols-2 gap-2 text-xs text-stone-600">
-              <div className="flex items-center justify-between bg-stone-50 px-3 py-1.5 rounded-lg">
-                <span>移動</span>
-                <kbd className="font-mono text-[11px] font-bold text-stone-700">← → / A D</kbd>
-              </div>
-              <div className="flex items-center justify-between bg-stone-50 px-3 py-1.5 rounded-lg">
-                <span>2段ジャンプ</span>
-                <kbd className="font-mono text-[11px] font-bold text-stone-700">↑ / Space</kbd>
-              </div>
-              <div className="flex items-center justify-between bg-stone-50 px-3 py-1.5 rounded-lg">
-                <span>ダッシュ</span>
-                <kbd className="font-mono text-[11px] font-bold text-stone-700">Shift / ↓</kbd>
-              </div>
-              <div className="flex items-center justify-between bg-stone-50 px-3 py-1.5 rounded-lg">
-                <span>一時停止</span>
-                <kbd className="font-mono text-[11px] font-bold text-stone-700">P / Esc</kbd>
-              </div>
-            </div>
-          </section>
-        </aside>
       </div>
-    </div>
+    </main>
   );
 }

@@ -19,3 +19,135 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Keep the surrounding garden in the same light as the playfield. */
+.play-field {
+  --scene: url('./assets/images/sakura_bg_morning_1798772165113.jpg');
+  --ink: #403664;
+  min-height: 100dvh;
+  padding: 10px;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  position: relative;
+  background: #f5e0eb;
+  color: var(--ink);
+  user-select: none;
+}
+.play-field[data-phase="夕暮れ"] { --scene: url('./assets/images/sakura_bg_sunset_1798772165007.jpg'); }
+.play-field[data-phase="夜桜"] { --scene: url('./assets/images/sakura_bg_night_1798772165345.jpg'); }
+.play-field::before, .play-field::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+.play-field::before { background: var(--scene) center 56% / cover; }
+.play-field::after {
+  backdrop-filter: blur(5px);
+  background: radial-gradient(ellipse, #fff4fb60, #4a325243);
+}
+.game-unit {
+  width: min(calc(100vw - 20px),clamp(290px, calc(80dvh - 172px), 550px));
+  border-radius: 30px;
+  background: linear-gradient(145deg, #fffefaFA, #ffeef6f5);
+  border: 3px solid white;
+  box-shadow: 0 7px #cf9bb0, 0 14px 60px #46244852;
+  padding: 12px;
+}
+.game-layout > header { padding: 0 2px 3px; }
+.game-layout > header button, .game-controls .grid button {
+  box-shadow: inset 0 -3px #eaddf0, 0 2px 4px #32294a18;
+  border: 1px solid #e6d6e4;
+  color: var(--ink);
+  padding-bottom: 2px;
+}
+.game-frame { border-radius: 18px; box-shadow: 0 0 0 2px #e3ccdb; }
+.game-hud > div:first-child > div { border-radius: 15px; box-shadow: 0 3px 7px #59394f29; }
+.game-hud .text-stone-400 { color: #79627f; }
+.game-hud .text-stone-800 { color: var(--ink); font-size: 17px; }
+.game-hud .text-\[9px\] { font-size: 10px; }
+.game-controls .grid .jump, .results button.bg-pink-600, .pause-panel button.bg-pink-600 {
+  background: linear-gradient(#ff7e9e, #f93b78 60%, #eb2767);
+  color: white;
+  border: 1px solid #ed3772;
+  box-shadow: inset 0 -4px #ce245f, inset 0 2px #ffacc6, 0 3px 6px #d5226229;
+  text-shadow: 0 1px 1px #a22353;
+}
+.game-controls .grid button.bg-amber-50 {
+  background: linear-gradient(#fff8c3,#ffcd60);
+  color: #87400e;
+  border-color: #ffc466;
+  box-shadow: inset 0 -3px #eda048;
+}
+.control-strip { gap: 6px; font-weight: bold; }
+.control-strip > div { flex-shrink: 0; background: #ebdeef; }
+.control-strip button { min-height: 28px; }
+.control-strip button.bg-white { color: #ba285e; }
+.results {
+  background: radial-gradient(ellipse at 100% 0%,#ffd2e5dc,transparent 53%),
+              linear-gradient(160deg,#fffefaed,#fff3f7f2);
+}
+.results > div, .pause-panel {
+  background: #fffcf8;
+  border: 3px solid white;
+  border-radius: 24px;
+  padding: 16px;
+  box-shadow: 0 4px #efd6e2, 0 10px 26px #6924441f;
+}
+.results > div { max-width: 352px; width: 100%; }
+.results .text-stone-400 { color: #796080; }
+.results button, .pause-panel button { min-height: 42px; border-radius: 14px; }
+@media (max-width: 420px), (max-height: 650px) {
+  .play-field { padding: 4px; }
+  .game-unit { width: min(calc(100vw - 8px),max(304px,calc(80dvh - 142px))); padding: 6px; border-radius: 24px; }
+  .game-layout > header { margin-bottom: 4px; }
+  .game-controls .grid button { height: 44px; }
+  .game-controls .touch-none.h-12 { height: 38px; }
+  .game-hud .text-\[9px\] { font-size: 9px; }
+  .results > div { padding: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .score-number { animation: score-pop .24s ease-out; }
+  @keyframes score-pop {
+    0% { transform: scale(1.2); color: #ed337e; }
+    100% { transform: scale(1); }
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .game-unit { width: auto; max-width: 100%; }
+  .game-layout {
+    display: grid;
+    grid-template-columns: clamp(224px, calc(80dvh - 26px),390px) min(48vw,312px);
+    grid-template-rows: auto 1fr;
+    align-items: center;
+    column-gap: 12px;
+  }
+  .game-frame { grid-row: 1/3; grid-column: 1; }
+  .game-controls .grid-cols-4 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .game-controls .grid button { height: 56px; }
+  .control-strip { flex-wrap: wrap; justify-content: center; }
+  .game-hud { inset: 5px 5px auto; gap: 3px; }
+  .game-hud > div > div { padding: 3px 6px; }
+  .game-hud > div:first-child > div > svg { display: none; }
+  .game-layout > header { gap: 2px; }
+}
+.result-mascot {
+  background: linear-gradient(#fff5, #fffcf8), url('./assets/images/sakura_bg_morning_1798772165113.jpg') center 50% / cover;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  color: #f09620;
+  border-radius: 20px 20px 0 0;
+  margin: -16px -16px 6px;
+  padding: 8px 0 0;
+}
+.result-mascot > svg:first-child { transform: translateY(8px) scale(-1,1); }
+.result-mascot > svg:last-child { transform: translateY(-12px); }
+@media (max-height: 720px), (max-width: 360px) {
+  .result-mascot { display: none; }
+}
+@media (max-width: 420px) {
+  .result-mascot { margin: -10px -10px 4px; }
+}
