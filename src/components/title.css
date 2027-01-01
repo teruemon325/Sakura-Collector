@@ -549,3 +549,10 @@ li .user-form { flex-basis: 100%; padding: 8px 4px 4px; border-top: 1px dashed #
 .releases h3 { font-size: 13px; }
 .releases div { margin-top: 5px; }
 .releases time { margin-left: 8px; }
+@media (orientation: landscape) and (max-height: 315px) {
+  .garden { min-height: 268px; }
+  .garden-main { top: 54%; gap: 3px; }
+  .garden h1 { width: 37dvh; }
+  .garden-actions { gap: 6px; }
+  .modes p { display: none; }
+}

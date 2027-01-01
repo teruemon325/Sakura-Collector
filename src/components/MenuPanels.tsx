@@ -185,10 +185,12 @@ export const RankingBoard: React.FC<RankingBoardProps> = ({
                     </>
                   )}
                   <span className="tabular-nums">{entry.maxCombo}コンボ</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="hidden sm:inline">{skin.name}</span>
                   <span className="hidden sm:inline" aria-hidden="true">·</span>
-                  <span className="tabular-nums">{entry.date}</span>
+                  <span className="hidden sm:inline">{skin.name}</span>
+                  {entry.date && <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{entry.date}</span>
+                  </>}
                 </div>
               </div>
             );

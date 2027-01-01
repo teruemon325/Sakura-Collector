@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { ControlMode, GameMode, MODE_META, SaveData, SkinId } from '../game/types';
 import { getPlayerTitle } from '../game/playerTitle';
+import { ErrorBoundary } from './ErrorBoundary';
 import { PlayerTitlePanel } from './PlayerTitlePanel';
 import { ItemGuideList, RankingBoard } from './MenuPanels';
 import { Shelf, Shop } from './Shop';
@@ -98,6 +99,7 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
           <button onClick={onClose} aria-label="閉じる"><X size={21} /></button>
         </header>
         <div className="menu-content">
+          <ErrorBoundary key={panel} fallback={<p role="alert">ごめんね、ここはうまく表示できませんでした。閉じれば、ゲームはそのまま遊べるよ。</p>}>
           {panel === 'guide' && <>
             <h3>{MODE_META[save.selectedMode].label}</h3>
             <p>{MODE_META[save.selectedMode].summary}</p>
@@ -131,6 +133,7 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
             <PlayerTitlePanel highScores={save.highScores} />
             <RankingBoard saveData={save} mode={rankingMode} onChangeMode={setRankingMode} />
           </>}
+          </ErrorBoundary>
         </div>
       </div>
     </dialog>

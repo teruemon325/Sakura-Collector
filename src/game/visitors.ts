@@ -1,3 +1,4 @@
+import { count, list, record } from './read';
 import type { GameMode } from './types';
 
 export type VisitorId =
@@ -59,18 +60,18 @@ export const emptyVisitorLog = (): VisitorLog => ({ visits: {}, recent: [], repe
 /** Accept only known animals and sane counts from a stored save. */
 export function readVisitorLog(raw: unknown): VisitorLog {
   const log = emptyVisitorLog();
-  if (!raw || typeof raw !== 'object') return log;
-  const { visits, recent, repeats, treats, served } = raw as Partial<VisitorLog>;
+  const data = record(raw);
   for (const { id } of VISITORS) {
-    const count = visits?.[id];
-    if (typeof count !== 'number' || count < 1) continue;
-    log.visits[id] = Math.floor(count);
-    const cups = treats?.[id];
-    if (typeof cups === 'number' && cups >= 1) log.treats[id] = Math.floor(cups);
+    const visits = count(record(data.visits)[id]);
+    if (!visits) continue;
+    log.visits[id] = visits;
+    const cups = count(record(data.treats)[id]);
+    if (cups) log.treats[id] = cups;
   }
-  if (Array.isArray(recent)) log.recent = recent.filter((id) => log.visits[id]).slice(0, 3);
-  if (Array.isArray(served)) log.served = log.recent.filter((id) => served.includes(id));
-  if (typeof repeats === 'number' && repeats > 0) log.repeats = repeats;
+  const met = VISITORS.map(({ id }) => id).filter((id) => log.visits[id]);
+  log.recent = [...new Set(list(data.recent))].flatMap((id) => met.find((known) => known === id) ?? []).slice(0, 3);
+  log.served = log.recent.filter((id) => list(data.served).includes(id));
+  log.repeats = count(data.repeats);
   return log;
 }
 

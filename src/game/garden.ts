@@ -3,6 +3,7 @@ import { getTreeProgress, TREE_STAGES } from './tree';
 import { Dye, DyePart, dyeSkin, getInk, InkId, INKS, JUICE_PRICE, ProductId, PRODUCTS } from './products';
 import { friendPoints } from './visitors';
 import type { VisitorId } from './visitors';
+import { count } from './read';
 import type { SaveData, SkinId } from './types';
 import { getSkinById } from './types';
 
@@ -251,7 +252,6 @@ const pick = <T extends string>(raw: unknown, known: { id: T }[]): T[] =>
 export function readGarden(raw: unknown, totalPetals: number): GardenState {
   if (!raw || typeof raw !== 'object') return newGarden(totalPetals);
   const data = raw as Partial<GardenState>;
-  const count = (value: unknown) => (typeof value === 'number' && value > 0 ? Math.floor(value) : 0);
   const decor = pick(data.decor, DECORS);
   const accessories = pick(data.accessories, ACCESSORIES);
   const varieties = pick(data.varieties, VARIETIES);
@@ -261,8 +261,13 @@ export function readGarden(raw: unknown, totalPetals: number): GardenState {
     const level = Math.min(MAX_TOOL, count(data.tools?.[id]));
     if (level) tools[id] = level;
   }
+  const products = pick(data.products, PRODUCTS);
+  // The tree was at least this big when these were found; that is all a lost growth value leaves.
+  const provenStage = Math.max(0, ...[...DECORS, ...ACCESSORIES, ...VARIETIES, ...PRODUCTS]
+    .filter(({ id }) => ([...decor, ...accessories, ...varieties, ...products] as string[]).includes(id))
+    .map(({ stage }) => stage));
   const garden: GardenState = {
-    growth: count(data.growth),
+    growth: data.growth === 0 ? 0 : count(data.growth) || TREE_STAGES[provenStage].at,
     wish: CARES.find(({ id }) => id === data.wish)?.id ?? null,
     softSoil: Math.min(SOIL_CARES, count(data.softSoil)),
     decor,
@@ -274,7 +279,7 @@ export function readGarden(raw: unknown, totalPetals: number): GardenState {
     tools,
     research: null,
     found: null,
-    products: pick(data.products, PRODUCTS),
+    products,
     inks: pick(data.inks, INKS),
     dye: { basket: null, body: null },
   };

@@ -56,8 +56,10 @@ export function UserPanel({ userId, save, onUser, onClose }: UserPanelProps) {
 
   const register = (event: React.FormEvent) => {
     event.preventDefault();
-    const carry = guestPlayed && keep;
-    const result = addUser(name, JSON.stringify(carry ? guest : freshSave(save)), carry);
+    // Another tab may have played on as the guest, or moved that progress to a player already.
+    const newest = loadSaveData(null);
+    const carry = hasProgress(newest) && guestPlayed && keep;
+    const result = addUser(name, JSON.stringify(carry ? newest : freshSave(save)), carry);
     if ('error' in result) return setError(result.error);
     setName('');
     setError(null);

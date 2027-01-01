@@ -1,6 +1,8 @@
 // Players who share this browser. Everything stays on the device; there is no server.
 // The guest keeps using the original save key, so existing progress is never moved on its own.
 
+import { list, record } from './read';
+
 const USERS_KEY = 'sakura_collector_users_v1';
 const WELCOME_KEY = 'sakura_collector_welcome_v1';
 const GUEST_SAVE_KEY = 'sakura_collector_save_v2';
@@ -21,14 +23,39 @@ interface UserBook {
 
 function readBook(): UserBook {
   try {
-    const raw = JSON.parse(localStorage.getItem(USERS_KEY) ?? 'null') as Partial<UserBook> | null;
-    const users = (Array.isArray(raw?.users) ? raw.users : [])
-      .filter((user) => typeof user?.id === 'string' && typeof user?.name === 'string')
-      .map(({ id, name }) => ({ id, name }));
-    return { users, active: users.find(({ id }) => id === raw?.active)?.id ?? null };
+    const raw = localStorage.getItem(USERS_KEY);
+    return raw === null ? { users: [], active: null } : parseBook(raw);
   } catch {
     return { users: [], active: null };
   }
+}
+
+function parseBook(raw: string): UserBook {
+  let book: Record<string, unknown> = {};
+  try {
+    book = record(JSON.parse(raw));
+  } catch { /* The saves themselves still tell who plays here. */ }
+  const users: User[] = [];
+  for (const { id, name } of list(book.users).map(record)) {
+    if (typeof id === 'string' && id && typeof name === 'string' && cleanName(name) && !users.some((user) => user.id === id)) {
+      users.push({ id, name });
+    }
+  }
+  // Damaged: a player whose entry is lost is found again by their save, under a stand-in name.
+  if (!Array.isArray(book.users) || users.length < book.users.length) {
+    const prefix = saveKey('');
+    const lost = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
+      .filter((key) => key.length > prefix.length && key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length))
+      .filter((id) => !users.some((user) => user.id === id))
+      .sort();
+    for (const id of lost) {
+      let number = 1;
+      while (users.some((user) => user.name === `プレイヤー${number}`)) number++;
+      users.push({ id, name: `プレイヤー${number}` });
+    }
+  }
+  return { users, active: users.find(({ id }) => id === book.active)?.id ?? null };
 }
 
 const writeBook = (book: UserBook) => localStorage.setItem(USERS_KEY, JSON.stringify(book));
@@ -44,6 +71,8 @@ export function currentUserId(): string | null {
 export const listUsers = () => readBook().users;
 export const userExists = (id: string | null) => id === null || listUsers().some((user) => user.id === id);
 export const saveKey = (id: string | null) => (id === null ? GUEST_SAVE_KEY : `${GUEST_SAVE_KEY}:${id}`);
+/** Where a damaged save is put aside before it is replaced. */
+export const backupKey = (id: string | null) => `sakura_collector_damaged_v1${id === null ? '' : `:${id}`}`;
 
 export function switchUser(id: string | null) {
   current = userExists(id) ? id : null;
@@ -140,4 +169,5 @@ export function deleteUser(id: string | null) {
     if (current === id) current = null;
   }
   localStorage.removeItem(saveKey(id));
+  localStorage.removeItem(backupKey(id));
 }

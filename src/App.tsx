@@ -41,7 +41,7 @@ import {
   SkinId,
   UpgradeChoice,
 } from './game/types';
-import { bankPetals, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
+import { bankPetals, changeSave, isUnsaved, latestSave, loadSaveData, recordGameResult } from './game/storage';
 import { AccessoryId, applyCare, buyAccessory, buyDecor, buyInk, CareId, DecorId, graft, ResearchId, serveJuice, startResearch, toggleAccessory, toggleDecor, toggleDye, VarietyId, wearSkin } from './game/garden';
 import type { DyePart, InkId } from './game/products';
 import type { VisitorId } from './game/visitors';
@@ -110,6 +110,21 @@ interface WaveBannerInfo {
   granted: UpgradeChoice;
 }
 
+/** Drawn above open menus too. It needs no answer and leaves by itself. */
+function SaveNotice() {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(false), 9000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return shown && (
+    <p className="save-notice" role="alert" popover="manual" ref={(element: HTMLElement | null) => { element?.togglePopover?.(true); }}>
+      <b>この端末に保存できませんでした</b>
+      このまま遊べるけれど、ページを閉じると新しい記録が消えることがあるよ。空き容量やブラウザの設定を確かめてね。
+    </p>
+  );
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<SakuraGameEngine | null>(null);
@@ -153,36 +168,47 @@ export default function App() {
     countdownTimersRef.current = [];
   }, []);
 
-  // Sync mute preference into AudioManager on boot
+  // Counts refused saves; the notice shows again for each one.
+  const [saveProblem, setSaveProblem] = useState(0);
+  /** Mode of the round on screen. Another tab may choose a different one meanwhile. */
+  const [roundMode, setRoundMode] = useState<GameMode>('NORMAL');
+  const roundModeRef = useRef<GameMode>('NORMAL');
+
+  // Settings also change with the user or from another tab
   useEffect(() => {
     audioManager.setMuted(saveData.isMuted);
+  }, [saveData.isMuted]);
+  useEffect(() => {
+    engineRef.current?.clearInputs();
+  }, [saveData.controlMode]);
+
+  const showSave = useCallback((next: SaveData) => {
+    saveDataRef.current = next;
+    setSaveData(next);
+    if (isUnsaved()) setSaveProblem((times) => times + 1);
+    else setSaveProblem(0);
   }, []);
 
+  // Runs once per action, outside React's state updater: that one may run twice.
   const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
-    setSaveData((prev) => {
-      const next = updater(prev);
-      persistSaveData(next);
-      return next;
-    });
-  }, []);
+    showSave(changeSave(updater));
+  }, [showSave]);
 
   /** Keep the petals of an unfinished round. Safe to call at any time. */
   const bankRound = useCallback(() => {
     const petals = engineRef.current?.takeUnbankedPetals() ?? 0;
     if (!petals) return;
-    const next = bankPetals(saveDataRef.current, petals);
-    saveDataRef.current = next;
-    setSaveData(next);
-  }, []);
+    showSave(bankPetals(latestSave(), petals));
+  }, [showSave]);
 
   /** Play as another user (null: guest), with that user's own save. */
   const handleUser = useCallback((id: string | null) => {
     switchUser(id);
-    const next = loadSaveData();
-    saveDataRef.current = next;
-    audioManager.setMuted(next.isMuted);
     setUserId(currentUserId());
+    const next = latestSave();
+    saveDataRef.current = next;
     setSaveData(next);
+    setSaveProblem(0);
   }, []);
 
   useEffect(() => {
@@ -233,21 +259,22 @@ export default function App() {
         }, 2800);
       },
       onGameOver: (res) => {
-        const currentSave = saveDataRef.current;
+        const currentSave = latestSave();
+        const mode = roundModeRef.current;
         const { nextSave, visit, titleGift, finished, isNewRecord, newlyUnlockedSkins, rankPosition } = recordGameResult(
           currentSave,
           {
-            mode: currentSave.selectedMode,
+            mode,
             score: res.score,
             petalsCollected: engine.takeUnbankedPetals(),
             maxCombo: res.maxCombo,
             skin: currentSave.selectedSkin,
             durationSec: res.durationSec,
-            waveReached: currentSave.selectedMode === 'ENDLESS' ? res.waveReached : undefined,
+            waveReached: mode === 'ENDLESS' ? res.waveReached : undefined,
           }
         );
         clearWaveBanner();
-        setSaveData(nextSave);
+        showSave(nextSave);
         setLastResult({
           ...res,
           petalsBefore: currentSave.totalPetals,
@@ -301,7 +328,7 @@ export default function App() {
       engine.stop();
       audioManager.stopBGM();
     };
-  }, [clearCountdownTimers, clearWaveBanner, setGameState]);
+  }, [clearCountdownTimers, clearWaveBanner, setGameState, showSave]);
 
   // Keep engine skin synced when changed in wardrobe
   useEffect(() => {
@@ -353,13 +380,18 @@ export default function App() {
     }
   }, [pause, startCountdown]);
 
-  // The current user was deleted in another tab: leave their round and continue as the guest.
+  // Show what other tabs have saved, at once or when this tab is used again after a rest.
   useEffect(() => {
-    const onStorage = () => {
-      if (!userExists(currentUserId())) window.location.reload();
+    const sync = () => {
+      // The current user was deleted there: leave their round and continue as the guest.
+      if (!userExists(currentUserId())) return window.location.reload();
+      const next = latestSave();
+      saveDataRef.current = next;
+      setSaveData(next);
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    const events = ['storage', 'focus', 'pageshow'] as const;
+    events.forEach((name) => window.addEventListener(name, sync));
+    return () => events.forEach((name) => window.removeEventListener(name, sync));
   }, []);
 
   // Keyboard controls
@@ -417,6 +449,8 @@ export default function App() {
       audioManager.stopBGM();
       audioManager.setFeverMode(false);
 
+      roundModeRef.current = modeToPlay;
+      setRoundMode(modeToPlay);
       engineRef.current?.prepare(modeToPlay, skinToUse);
       startCountdown(false);
     },
@@ -495,11 +529,10 @@ export default function App() {
   };
 
   const handleSelectControlMode = (controlMode: ControlMode) => {
-    engineRef.current?.clearInputs();
     updateSave((prev) => ({ ...prev, controlMode }));
   };
 
-  const toggleVibration = () => updateSave((prev) => ({ ...prev, vibration: !prev.vibration }));
+  const toggleVibration = () => updateSave((prev) => ({ ...prev, vibration: !saveData.vibration }));
 
   // Pointer slide helper (works on both canvas direct drag and dedicated slide bar)
   const updateSlideFromClientX = (clientX: number, rect: DOMRect) => {
@@ -526,11 +559,12 @@ export default function App() {
     engineRef.current?.setSlideTarget(null);
   };
 
-  const currentMode = saveData.selectedMode;
+  const notice = saveProblem > 0 && <SaveNotice key={saveProblem} />;
+  const currentMode = roundMode;
   const currentModeBest = saveData.highScores[currentMode] ?? 0;
 
   if (gameState === 'START') {
-    return <TitleScreen
+    return <><TitleScreen
       save={saveData}
       onMode={handleSelectMode}
       onControls={handleSelectControlMode}
@@ -550,15 +584,16 @@ export default function App() {
       onMute={toggleMute}
       onVibration={toggleVibration}
       onStart={() => startGame()}
-    />;
+    />{notice}</>;
   }
 
   return (
     <main className="play-field" data-phase={hud.phaseName}>
+      {notice}
       <div className="game-unit">
         <div className="game-layout">
-          <header className="w-full flex items-center justify-between gap-3 mb-2 px-1">
-            <h1 className="flex items-center gap-1.5 font-bold text-sm">
+          <header className="w-full flex items-center justify-between gap-2 mb-2 px-1">
+            <h1 className="flex items-center gap-1.5 font-bold text-sm whitespace-nowrap">
               <Blossom size={22} />{MODE_META[currentMode].label}
             </h1>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -570,7 +605,7 @@ export default function App() {
                   className="h-9 px-3 bg-white rounded-lg border border-pink-200 text-stone-700 hover:text-pink-600 hover:bg-pink-50 transition-colors flex items-center gap-1.5 text-xs font-bold shadow-2xs cursor-pointer"
                 >
                   {gameState === 'PAUSED' ? <Play size={14} className="fill-current" /> : <Pause size={14} />}
-                  <span className="whitespace-nowrap">
+                  <span className="pause-label whitespace-nowrap">
                     {gameState === 'PAUSED' ? '再開' : '一時停止'}
                   </span>
                 </button>
@@ -910,7 +945,7 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => startGame()}
+                        onClick={() => startGame(roundMode)}
                         className="w-full py-2 text-stone-500 hover:text-stone-800 text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <RotateCcw size={13} />
@@ -931,7 +966,7 @@ export default function App() {
                   isGuest={userId === null}
                   onRegister={() => returnToTitle('users')}
                   onSkin={handleSelectSkin}
-                  onRetry={() => startGame()}
+                  onRetry={() => startGame(roundMode)}
                   onTitle={() => returnToTitle()}
                   onTree={(tab) => returnToTitle('tree', tab)}
                 />
