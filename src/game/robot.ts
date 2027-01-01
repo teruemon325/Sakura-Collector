@@ -1,8 +1,10 @@
+import type { AccessoryId } from './garden';
 import { SkinDef } from './types';
 
 /** How the robot is posed for one frame. The origin is between its feet, y points down. */
 export interface RobotPose {
   skin: SkinDef;
+  accessory?: AccessoryId | null;
   night?: boolean;
   fever?: boolean;
   mood?: 'NORMAL' | 'HAPPY' | 'HURT';
@@ -302,6 +304,123 @@ function basket(ctx: Ctx, pose: RobotPose) {
   ctx.restore();
 }
 
+/** Accessories never cover the eyes, the basket opening or its bright rim. */
+function accessoryBehind(ctx: Ctx, pose: RobotPose) {
+  const { accessory, time = 0, airborne } = pose;
+  if (accessory === 'WINGS') {
+    const flap = Math.sin(time * (airborne ? 0.022 : 0.005)) * (airborne ? 0.3 : 0.1);
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.translate(18, -28);
+      ctx.rotate(flap);
+      ctx.strokeStyle = '#d9588a';
+      ctx.lineWidth = 1;
+      for (const [angle, length, colour] of [[0.5, 19, '#ff9fc0'], [0.02, 25, '#ffbdd4'], [-0.5, 28, '#ffe1ec']] as const) {
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(length * 0.3, -10, length * 0.9, -10, length, -2);
+        ctx.lineTo(length * 0.9, 0);
+        ctx.lineTo(length, 3);
+        ctx.bezierCurveTo(length * 0.8, 9, length * 0.3, 7, 0, 0);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  } else if (accessory === 'SCARF') {
+    // The loose end flutters behind
+    const wave = Math.sin(time * 0.006) * 3;
+    ctx.fillStyle = '#ef5f8d';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-17, -19);
+    ctx.quadraticCurveTo(-28, -20 + wave, -36, -14 + wave);
+    ctx.lineTo(-33, -7 + wave);
+    ctx.quadraticCurveTo(-25, -12 + wave, -16, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+function accessoryFront(ctx: Ctx, pose: RobotPose) {
+  const { accessory, basketBounce = 0, basketWidth = 0 } = pose;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.1;
+  if (accessory === 'RIBBON') {
+    ctx.save();
+    ctx.translate(0, -14.5);
+    ctx.fillStyle = '#ff6f9d';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(side * 6, -8, side * 12, -5.5);
+      ctx.quadraticCurveTo(side * 10, 0, side * 12, 5);
+      ctx.quadraticCurveTo(side * 6, 6, 0, 0);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffd1e0';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.8, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else if (accessory === 'GLASSES') {
+    ctx.strokeStyle = '#ffd064';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    for (const side of [-1, 1]) {
+      ctx.moveTo(side * 7.6 + 6.2, -31.5);
+      ctx.arc(side * 7.6, -31.5, 6.2, 0, TAU);
+    }
+    ctx.moveTo(-1.6, -32.2);
+    ctx.quadraticCurveTo(0, -33.6, 1.6, -32.2);
+    ctx.stroke();
+  } else if (accessory === 'SCARF') {
+    ctx.fillStyle = '#ff7fa6';
+    ctx.beginPath();
+    ctx.roundRect(-21.5, -19.6, 43, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffe3ec';
+    for (const x of [-15, -5, 5, 15]) {
+      ctx.beginPath();
+      ctx.arc(x, -15.6, 1.5, 0, TAU);
+      ctx.fill();
+    }
+  } else if (accessory === 'STRAW_HAT') {
+    ctx.save();
+    ctx.translate(-22 - basketWidth, -68 + basketBounce * 0.45);
+    ctx.rotate(-0.42);
+    ctx.fillStyle = '#f2cd76';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 12.5, 3.8, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-7, -0.8);
+    ctx.quadraticCurveTo(-7, -10.5, 0, -10.5);
+    ctx.quadraticCurveTo(7, -10.5, 7, -0.8);
+    ctx.quadraticCurveTo(0, 1.6, -7, -0.8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#ee4f7f';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-6.4, -2.9);
+    ctx.quadraticCurveTo(0, -0.7, 6.4, -2.9);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export function drawRobot(ctx: Ctx, pose: RobotPose) {
   const { skin, night, mood = 'NORMAL', time = 0, walk = 0, moving, airborne, vy = 0, idleMs = 0, fever } = pose;
   const c = skin.colors;
@@ -343,6 +462,7 @@ export function drawRobot(ctx: Ctx, pose: RobotPose) {
   }
 
   ctx.translate(0, breathe);
+  accessoryBehind(ctx, pose);
   limb(ctx, -20, -26, left, body, pad);
 
   // Body: soft ceramic cube with a shaded side
@@ -419,6 +539,7 @@ export function drawRobot(ctx: Ctx, pose: RobotPose) {
   }
 
   basket(ctx, pose);
+  accessoryFront(ctx, pose);
   limb(ctx, 20, -26, right, body, pad);
 
   if (skin.id === 'SPIRIT') {

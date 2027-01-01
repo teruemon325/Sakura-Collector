@@ -30,6 +30,7 @@ import {
   WAVE_EVENT_LABELS,
 } from './types';
 import { audioManager } from './audio';
+import type { AccessoryId } from './garden';
 import { drawBlossom, drawRobot } from './robot';
 import bgMorningUrl from '../assets/images/sakura_bg_morning.webp';
 import bgSunsetUrl from '../assets/images/sakura_bg_sunset.webp';
@@ -171,6 +172,7 @@ export class SakuraGameEngine {
   // Mode & skin
   private mode: GameMode = 'NORMAL';
   private skin: SkinDef = getSkinById('CLASSIC');
+  private accessory: AccessoryId | null = null;
   private callbacks: EngineCallbacks;
 
   // Illustrated backdrops
@@ -624,6 +626,10 @@ export class SakuraGameEngine {
   }
 
   // --- Public API ---
+  setAccessory(accessory: AccessoryId | null) {
+    this.accessory = accessory;
+  }
+
   setSkin(skinId: SkinId) {
     this.skin = getSkinById(skinId);
   }
@@ -1994,6 +2000,7 @@ export class SakuraGameEngine {
     ctx.scale(this.direction * this.squashX, this.squashY);
     drawRobot(ctx, {
       skin: this.skin,
+      accessory: this.accessory,
       night: isNight,
       fever: isFever,
       mood: this.mood,

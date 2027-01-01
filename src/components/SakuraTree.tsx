@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import { getTreeProgress, TREE_HEIGHT, TREE_STAGES, TREE_WIDTH, TreePainter } from '../game/tree';
-import { VISITORS, VisitorId, VisitorLog } from '../game/visitors';
+import { getTreeGrowth, getTreeProgress, getTreeRings, TREE_HEIGHT, TREE_STAGES, TREE_WIDTH, TreePainter } from '../game/tree';
+import { CareId, careOffer, CARES, GardenState, getCare, treeStage } from '../game/garden';
+import { getSkinById, SaveData } from '../game/types';
+import { VISITORS, VisitorId } from '../game/visitors';
+import { CareIcon, PayButton, Petals } from './Shop';
 import { VisitorBook } from './VisitorBook';
 import dayUrl from '../assets/images/sakura_bg_morning.webp';
 import goldUrl from '../assets/images/sakura_bg_sunset.webp';
@@ -16,49 +19,73 @@ function loadImage(src: string) {
   });
 }
 
-export function TreeCanvas({ petals, visitors }: { petals: number; visitors: VisitorId[] }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current!;
-    let frame = 0;
-    let gone = false;
-    const scale = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = TREE_WIDTH * scale;
-    canvas.height = TREE_HEIGHT * scale;
-    // The playfield already loaded these, so they normally come from the cache.
-    Promise.all([dayUrl, nightUrl, goldUrl].map(loadImage)).then(([day, night, gold]) => {
-      if (gone) return;
-      const painter = new TreePainter(petals, scale, { day, night, gold }, visitors);
-      const ctx = canvas.getContext('2d')!;
-      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const draw = (time: number) => {
-        painter.draw(ctx, time);
-        if (!still) frame = requestAnimationFrame(draw);
-      };
-      draw(performance.now());
-    }).catch(() => { /* Offline: the stage name and progress still show. */ });
-    return () => {
-      gone = true;
-      cancelAnimationFrame(frame);
-    };
-  }, [petals, visitors]);
-  return <canvas ref={ref} className="tree-canvas" role="img" aria-label={`桜の木：${getTreeProgress(petals).stage.name}`} />;
+interface TreeCanvasProps {
+  garden: GardenState;
+  visitors: VisitorId[];
+  /** Set to a new object to show one care being given. */
+  care?: { id: CareId; save: SaveData } | null;
 }
 
-export function TreeBar({ petals }: { petals: number }) {
-  const { ratio, next, remaining } = getTreeProgress(petals);
+export function TreeCanvas({ garden, visitors, care = null }: TreeCanvasProps) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [painter, setPainter] = useState<TreePainter | null>(null);
+  const { growth, placed } = garden;
+  useEffect(() => {
+    let gone = false;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    ref.current!.width = TREE_WIDTH * scale;
+    ref.current!.height = TREE_HEIGHT * scale;
+    // The playfield already loaded these, so they normally come from the cache.
+    Promise.all([dayUrl, nightUrl, goldUrl].map(loadImage)).then(([day, night, gold]) => {
+      if (!gone) setPainter(new TreePainter(scale, { day, night, gold }));
+    }).catch(() => { /* Offline: the stage name and progress still show. */ });
+    return () => { gone = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!painter) return;
+    painter.show(growth, visitors, placed);
+    const ctx = ref.current!.getContext('2d')!;
+    let frame = 0;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const draw = (time: number) => {
+      painter.draw(ctx, time);
+      if (!still) frame = requestAnimationFrame(draw);
+    };
+    draw(performance.now());
+    return () => cancelAnimationFrame(frame);
+  }, [painter, growth, visitors, placed]);
+
+  useEffect(() => {
+    if (care) painter?.playCare(care.id, getSkinById(care.save.selectedSkin), care.save.garden.wearing);
+  }, [painter, care]);
+  return <canvas ref={ref} className="tree-canvas" role="img" aria-label={`桜の木：${getTreeProgress(growth).stage.name}`} />;
+}
+
+export function TreeBar({ growth }: { growth: number }) {
+  const progress = getTreeProgress(growth);
+  const rings = getTreeRings(growth);
+  const { ratio, remaining } = rings ?? progress;
   return (
     <div className="tree-bar">
       <div role="progressbar" aria-label="桜の木の成長" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(ratio * 100)}>
         <i style={{ width: `${Math.max(3, ratio * 100)}%` }} />
       </div>
-      <span>{next ? <>「{next.name}」まで あと<b>{remaining.toLocaleString('ja-JP')}</b>枚</> : '最後まで育ちました！'}</span>
+      <span>
+        {rings ? <>年輪 {rings.rings}本・次の年輪まで</> : <>「{progress.next!.name}」まで</>} 育ち あと<b>{remaining.toLocaleString('ja-JP')}</b>
+      </span>
     </div>
   );
 }
 
-export function TreePanel({ petals, visitors }: { petals: number; visitors: VisitorLog }) {
+interface TreePanelProps {
+  save: SaveData;
+  onCare: (id: CareId) => void;
+}
+
+export function TreePanel({ save, onCare }: TreePanelProps) {
   const [tab, setTab] = useState<'tree' | 'book'>('tree');
+  const { visitors } = save;
   return (
     <>
       <div className="control-options tree-tabs">
@@ -67,32 +94,76 @@ export function TreePanel({ petals, visitors }: { petals: number; visitors: Visi
           お客さん図鑑 {Object.keys(visitors.visits).length}/{VISITORS.length}
         </button>
       </div>
-      {tab === 'tree' ? <TreeView petals={petals} visitors={visitors.recent} /> : <VisitorBook log={visitors} />}
+      {tab === 'tree' ? <TreeView save={save} onCare={onCare} /> : <VisitorBook log={visitors} />}
     </>
   );
 }
 
-function TreeView({ petals, visitors }: { petals: number; visitors: VisitorId[] }) {
-  const { stage, index, nextGuest } = getTreeProgress(petals);
+function TreeView({ save, onCare }: TreePanelProps) {
+  const { garden, totalPetals, visitors } = save;
+  const { stage, index, nextGuest } = getTreeProgress(garden.growth);
+  const [chosen, setChosen] = useState<CareId>(garden.wish ?? 'WATER');
+  const [care, setCare] = useState<{ id: CareId; save: SaveData } | null>(null);
+  const [news, setNews] = useState<string | null>(null);
+  const open = getCare(chosen);
+  const offer = careOffer(garden, chosen);
+  const ready = treeStage(garden) >= open.stage;
+
+  const give = () => {
+    const { newStage, newGuests } = getTreeGrowth(garden.growth, garden.growth + offer.growth);
+    setNews(newStage
+      ? `「${newStage.name}」に育った！`
+      : newGuests.length ? `庭に「${newGuests.map(({ name }) => name).join('・')}」が加わった！` : `${open.thanks} 育ち＋${offer.growth.toLocaleString('ja-JP')}`);
+    setCare({ id: chosen, save });
+    onCare(chosen);
+  };
+
   return (
     <div className="tree-panel">
       <div className="tree-view">
-        <TreeCanvas petals={petals} visitors={visitors} />
+        <TreeCanvas garden={garden} visitors={visitors.recent} care={care} />
         <strong>{stage.name}</strong>
+        <p className="tree-says" aria-live="polite" data-news={Boolean(news)}>{news ?? (garden.wish ? getCare(garden.wish).wish : stage.message)}</p>
       </div>
-      <p className="tree-message">{stage.message}</p>
-      <TreeBar petals={petals} />
-      {nextGuest && <p className="tree-next">{nextGuest.at.toLocaleString('ja-JP')}枚になると「{nextGuest.name}」が加わるよ</p>}
+      <TreeBar growth={garden.growth} />
+      <div className="care-side">
+      <div className="care-row">
+        {CARES.map(({ id, name, stage: at }) => (
+          <button key={id} type="button" aria-pressed={chosen === id} data-locked={index < at} onClick={() => { setChosen(id); setNews(null); }}
+            aria-label={garden.wish === id ? `${name}（お願い）` : name}>
+            <CareIcon id={id} size={44} />
+            {garden.wish === id && <em>お願い</em>}
+          </button>
+        ))}
+      </div>
+      <section className="care-detail">
+        <header><h3>{open.name}</h3><Petals count={totalPetals} /></header>
+        {ready ? (
+          <>
+            <p className="effect">
+              育ち＋{offer.growth.toLocaleString('ja-JP')}
+              {offer.wished && <em>お願い2倍</em>}
+              {offer.soft && <em>土1.5倍・あと{garden.softSoil}回</em>}
+              {chosen === 'SOIL' && <em>次の3回のお世話が1.5倍</em>}
+            </p>
+            <PayButton price={offer.price} have={totalPetals} verb="お世話する" onPay={give} />
+          </>
+        ) : <p className="effect">桜の木が「{TREE_STAGES[open.stage].name}」になると使えるよ</p>}
+        <p className="fact"><b>桜の豆知識</b>{open.fact}</p>
+      </section>
+      </div>
       <ol>
         {TREE_STAGES.map((s, i) => (
           <li key={s.at} data-state={i < index ? 'done' : i === index ? 'now' : 'later'}>
             <i>{i < index ? <Check size={12} strokeWidth={4} /> : i + 1}</i>
             {s.name}
-            <small>{s.at.toLocaleString('ja-JP')}枚</small>
           </li>
         ))}
       </ol>
-      <p className="tree-note">どのモードで集めた花びらも、途中でやめたときの花びらも届きます。</p>
+      <p className="tree-note">
+        {nextGuest && <>もう少し育つと、庭に「{nextGuest.name}」が加わるよ。</>}
+        ゲームを遊ぶと、木が新しいお願いをします。お休みしても木は弱らないので、安心してね。
+      </p>
     </div>
   );
 }

@@ -11,7 +11,8 @@ const vite = await createServer({
 after(() => vite.close());
 const { SakuraGameEngine } = await vite.ssrLoadModule('/src/game/engine.ts');
 const { bankPetals, loadSaveData, recordGameResult } = await vite.ssrLoadModule('/src/game/storage.ts');
-const { getTreeProgress, getTreeGrowth } = await vite.ssrLoadModule('/src/game/tree.ts');
+const { newGarden, applyCare, careOffer, nextWish, buyDecor, buyAccessory, buySkin, toggleDecor, toggleAccessory, CARES, DECORS, ACCESSORIES } = await vite.ssrLoadModule('/src/game/garden.ts');
+const { getTreeRings, getTreeProgress, getTreeGrowth } = await vite.ssrLoadModule('/src/game/tree.ts');
 const { getBloomRank, CANVAS_HEIGHT, GROUND_HEIGHT } = await vite.ssrLoadModule('/src/game/types.ts');
 
 // No rendering or sound is needed for deterministic collision tests.
@@ -166,7 +167,7 @@ globalThis.localStorage = {
 
 test('existing saves load unchanged under the same key', () => {
   store.set('sakura_collector_save_v2', JSON.stringify(oldSave));
-  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true, visitors: { visits: {}, recent: [], repeats: 0 } });
+  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true, visitors: { visits: {}, recent: [], repeats: 0 }, garden: newGarden(480) });
 });
 
 test('petals of an abandoned round are kept exactly once and add no score', () => {
@@ -177,7 +178,7 @@ test('petals of an abandoned round are kept exactly once and add no score', () =
   assert.equal(game.takeUnbankedPetals(), 0);
   assert.equal(banked.totalPetals, 510);
   assert.deepEqual(banked.highScores, oldSave.highScores);
-  assert.ok(banked.unlockedSkins.includes('SPIRIT')); // 500 petals
+  assert.deepEqual(banked.unlockedSkins, oldSave.unlockedSkins); // petals buy skins now
   assert.deepEqual(loadSaveData(), banked);
   catchPetals(game, 5);
   const { nextSave } = recordGameResult(banked, {
@@ -229,17 +230,17 @@ test('player titles follow the best scores and reach 名人 and 伝説', async (
 
 test('visitors come after real play, and every one can be met without endless luck', async () => {
   const { welcomeVisitor, emptyVisitorLog, readVisitorLog, VISITORS, friendship } = await vite.ssrLoadModule('/src/game/visitors.ts');
-  const idle = { mode: 'NORMAL', totalPetals: 99999, petalsCollected: 60, maxCombo: 0 };
+  const idle = { mode: 'NORMAL', treeGrowth: 99999, petalsCollected: 60, maxCombo: 0 };
   assert.equal(welcomeVisitor(emptyVisitorLog(), idle).visit, null);
 
-  const beginner = { mode: 'NORMAL', totalPetals: 50, petalsCollected: 50, maxCombo: 9 };
+  const beginner = { mode: 'NORMAL', treeGrowth: 50, petalsCollected: 50, maxCombo: 9 };
   const first = welcomeVisitor(emptyVisitorLog(), beginner, () => 0.99);
   assert.ok(first.visit.isNew);
   assert.ok(['SPARROW', 'CAT', 'FROG'].includes(first.visit.id));
 
   // Unluckiest rolls: a new friend at least every third round.
   let log = emptyVisitorLog();
-  const expert = { mode: 'ENDLESS', waveReached: 9, totalPetals: 20000, petalsCollected: 400, maxCombo: 90 };
+  const expert = { mode: 'ENDLESS', waveReached: 9, treeGrowth: 20000, petalsCollected: 400, maxCombo: 90 };
   for (let i = 0; i < VISITORS.length * 3; i++) {
     log = welcomeVisitor(log, { ...expert, mode: i % 2 ? 'STORM' : 'ENDLESS' }, () => 0.999).log;
   }
@@ -248,4 +249,65 @@ test('visitors come after real play, and every one can be met without endless lu
   assert.deepEqual([0, 1, 2, 3, 5, 6].map(friendship), [0, 1, 1, 2, 2, 3]);
   assert.deepEqual(readVisitorLog(JSON.parse(JSON.stringify(log))), log);
   assert.deepEqual(readVisitorLog({ visits: { CAT: 2, DRAGON: 5, FOX: 'x' }, recent: ['DRAGON', 'CAT'] }), { visits: { CAT: 2 }, recent: ['CAT'], repeats: 0 });
+});
+
+test('caring spends petals once, doubles on the wish and never shrinks the tree', () => {
+  store.clear();
+  const save = { ...loadSaveData(), totalPetals: 100 };
+  assert.deepEqual(careOffer(save.garden, 'WATER'), { price: 10, growth: 20, wished: true, soft: false });
+  const watered = applyCare(save, 'WATER');
+  assert.equal(watered.totalPetals, 90);
+  assert.equal(watered.garden.growth, 20);
+  assert.equal(watered.garden.wish, null);
+  assert.equal(careOffer(watered.garden, 'WATER').growth, 10);
+  assert.equal(applyCare(save, 'PRUNE'), save); // a sapling needs no pruning
+  const poor = { ...save, totalPetals: 9 };
+  assert.equal(applyCare(poor, 'WATER'), poor);
+
+  const big = { ...save, totalPetals: 1e6, garden: { ...newGarden(3500), wish: 'PRUNE' } };
+  const soft = applyCare(big, 'SOIL');
+  assert.equal(soft.garden.wish, 'PRUNE');
+  const plain = careOffer(big.garden, 'PRUNE').growth;
+  assert.equal(careOffer(soft.garden, 'PRUNE').growth, Math.round(plain * 1.5));
+  let after = soft;
+  for (let i = 0; i < 3; i++) after = applyCare(after, 'FERTILIZER');
+  assert.equal(after.garden.softSoil, 0);
+
+  const granted = { ...newGarden(0), wish: null };
+  for (let i = 0; i < 20; i++) assert.ok(['WATER', 'FERTILIZER'].includes(nextWish(granted).wish));
+  assert.equal(nextWish(big.garden).wish, 'PRUNE');
+  assert.equal(getTreeRings(9999), null);
+  assert.deepEqual(getTreeRings(14500), { rings: 2, remaining: 1500, ratio: 0.25 });
+});
+
+test('the shop charges once, needs the petals and the tree, and survives a reload', () => {
+  store.clear();
+  let save = { ...loadSaveData(), totalPetals: 700 };
+  assert.equal(buyDecor(save, 'PAGODA'), save);
+  save = buyDecor(save, 'DANGO');
+  assert.equal(save.totalPetals, 580);
+  assert.equal(buyDecor(save, 'DANGO'), save);
+  save = buyAccessory(save, 'RIBBON');
+  assert.equal(save.garden.wearing, 'RIBBON');
+  save = buySkin(save, 'SAKURA_MOCHI');
+  assert.equal(save.totalPetals, 230);
+  assert.equal(save.selectedSkin, 'SAKURA_MOCHI');
+  assert.equal(buySkin(save, 'SAKURA_MOCHI'), save);
+  assert.equal(buySkin(save, 'GOLDEN'), save); // earned by score only
+  store.set('sakura_collector_save_v2', JSON.stringify(save));
+  assert.deepEqual(loadSaveData(), save);
+  save = toggleAccessory(toggleDecor(save, 'DANGO'), 'RIBBON');
+  assert.deepEqual([save.garden.placed, save.garden.wearing, save.garden.decor], [[], null, ['DANGO']]);
+});
+
+test('a finished round pays petals, visitor thanks and title gifts exactly once', () => {
+  store.clear();
+  const before = loadSaveData();
+  const { nextSave, visit, titleGift } = recordGameResult(before, {
+    mode: 'NORMAL', score: 200, petalsCollected: 80, maxCombo: 12, skin: 'CLASSIC', durationSec: 60,
+  });
+  assert.equal(visit.gift, 30);
+  assert.equal(titleGift, 100);
+  assert.equal(nextSave.totalPetals, 80 + 30 + 100);
+  assert.equal(nextSave.garden.growth, 0);
 });

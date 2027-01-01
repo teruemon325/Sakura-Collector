@@ -6,8 +6,8 @@ export type VisitorId =
 
 export interface VisitorRound {
   mode: GameMode;
-  /** Lifetime petals including this round. */
-  totalPetals: number;
+  /** How far the cherry tree has grown. */
+  treeGrowth: number;
   petalsCollected: number;
   maxCombo: number;
   waveReached?: number;
@@ -28,15 +28,15 @@ export const VISITORS: VisitorDef[] = [
   { id: 'SPARROW', name: 'スズメ', hint: '花びらを集めて遊ぶと…', story: 'おしゃべり好き。春のうわさは、だいたいこの子から。', secret: 'カゴのふちが、いちばんお気に入りの席。', comes: () => true },
   { id: 'CAT', name: '三毛ネコ', hint: '花びらを集めて遊ぶと…', story: 'お花見と言いながら、ほとんど寝ている。', secret: 'カゴロボのカゴで寝るのが、ひそかな夢。', comes: () => true },
   { id: 'FROG', name: 'カエル', hint: '花びらを集めて遊ぶと…', story: '2段ジャンプの先生を名のっている。', secret: '本当は、3段ジャンプをこっそり練習中。', comes: () => true },
-  { id: 'RABBIT', name: 'ウサギ', hint: '桜の木に つぼみがつくと…', story: '花びらのおもちを作る係。', secret: '形がくずれたおもちは、自分で食べている。', comes: (r) => r.totalPetals >= 100 },
+  { id: 'RABBIT', name: 'ウサギ', hint: '桜の木に つぼみがつくと…', story: '花びらのおもちを作る係。', secret: '形がくずれたおもちは、自分で食べている。', comes: (r) => r.treeGrowth >= 100 },
   { id: 'SHIBA', name: '柴犬', hint: '30コンボつなげると…', story: '舞う花びらを見ると、じっとしていられない。', secret: '集めた花びらを、木の根元に大事にうめている。', comes: (r) => r.maxCombo >= 30 },
-  { id: 'SQUIRREL', name: 'リス', hint: '桜の木が 三分咲きになると…', story: 'ほっぺの中には、花びらが12枚。', secret: '最高記録は31枚。しゃべれなくなった。', comes: (r) => r.totalPetals >= 500 },
+  { id: 'SQUIRREL', name: 'リス', hint: '桜の木が 三分咲きになると…', story: 'ほっぺの中には、花びらが12枚。', secret: '最高記録は31枚。しゃべれなくなった。', comes: (r) => r.treeGrowth >= 500 },
   { id: 'TANUKI', name: 'タヌキ', hint: 'エンドレスで ウェーブ4まで進むと…', story: '頭の葉っぱで、桜に化けるのが得意。', secret: 'いちど化けたら、本物のミツバチが来てあわてた。', comes: (r) => r.mode === 'ENDLESS' && (r.waveReached ?? 0) >= 4 },
   { id: 'FOX', name: 'キツネ', hint: '桜嵐を 最後までかけぬけると…', story: '強い風の日にだけ、しっぽをなびかせて現れる。', secret: 'あの春一番は、この子のくしゃみかもしれない。', comes: (r) => r.mode === 'STORM' },
-  { id: 'DEER', name: '子ジカ', hint: '桜の木が 五分咲きになると…', story: 'おじぎをすると、おじぎを返してくれる。', secret: '背中のもようは、花びらのあとだと信じている。', comes: (r) => r.totalPetals >= 1000 },
+  { id: 'DEER', name: '子ジカ', hint: '桜の木が 五分咲きになると…', story: 'おじぎをすると、おじぎを返してくれる。', secret: '背中のもようは、花びらのあとだと信じている。', comes: (r) => r.treeGrowth >= 1000 },
   { id: 'MINI_ROBO', name: 'ミニカゴロボ', hint: '1回で花びらを 250枚集めると…', story: 'カゴロボにあこがれてやって来た、小さな弟子。', secret: 'カゴには、師匠からもらった1枚が入っている。', comes: (r) => r.petalsCollected >= 250 },
-  { id: 'OWL', name: 'フクロウ', hint: '桜の木が 幻想の夜桜になると…', story: '夜桜の番人。花びらの数をぜんぶ覚えている。', secret: '昼間に会うと、寝ぼけてあいさつが逆さまになる。', comes: (r) => r.totalPetals >= 5000 },
-  { id: 'LUCKY_CAT', name: '金の招きネコ', hint: '伝説の黄金桜が咲くと…', story: '黄金桜の下にだけ現れる、しあわせのネコ。', secret: '右手で招いているのは、きみとの次の春。', comes: (r) => r.totalPetals >= 10000 },
+  { id: 'OWL', name: 'フクロウ', hint: '桜の木が 幻想の夜桜になると…', story: '夜桜の番人。花びらの数をぜんぶ覚えている。', secret: '昼間に会うと、寝ぼけてあいさつが逆さまになる。', comes: (r) => r.treeGrowth >= 5000 },
+  { id: 'LUCKY_CAT', name: '金の招きネコ', hint: '伝説の黄金桜が咲くと…', story: '黄金桜の下にだけ現れる、しあわせのネコ。', secret: '右手で招いているのは、きみとの次の春。', comes: (r) => r.treeGrowth >= 10000 },
 ];
 
 export const getVisitor = (id: VisitorId) => VISITORS.find((v) => v.id === id)!;
@@ -76,6 +76,8 @@ export interface VisitResult {
   isNew: boolean;
   /** Set when this visit added a heart. */
   hearts: number | null;
+  /** Petals left as a thank-you. */
+  gift: number;
 }
 
 /** Who drops by after a finished round. A round without real play attracts nobody. */
@@ -90,12 +92,13 @@ export function welcomeVisitor(log: VisitorLog, round: VisitorRound, random = Ma
   const { id } = pool[Math.floor(random() * pool.length)];
   const count = (log.visits[id] ?? 0) + 1;
   const isNew = count === 1;
+  const closer = friendship(count) > friendship(count - 1);
   return {
     log: {
       visits: { ...log.visits, [id]: count },
       recent: [id, ...log.recent.filter((other) => other !== id)].slice(0, 3),
       repeats: isNew ? 0 : log.repeats + 1,
     },
-    visit: { id, isNew, hearts: friendship(count) > friendship(count - 1) ? friendship(count) : null },
+    visit: { id, isNew, hearts: closer ? friendship(count) : null, gift: isNew ? 30 : closer ? 20 : 5 },
   };
 }

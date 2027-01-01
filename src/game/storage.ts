@@ -1,3 +1,5 @@
+import { newGarden, nextWish, readGarden } from './garden';
+import { getPlayerTitle } from './playerTitle';
 import { emptyVisitorLog, readVisitorLog, VisitResult, welcomeVisitor } from './visitors';
 import { GameMode, RankEntry, SaveData, SkinId, SKINS } from './types';
 
@@ -22,7 +24,11 @@ const DEFAULT_SAVE: SaveData = {
   isMuted: false,
   vibration: true,
   visitors: emptyVisitorLog(),
+  garden: newGarden(),
 };
+
+/** Petals for a step up in the player title. */
+export const TITLE_GIFT = 100;
 
 export function loadSaveData(): SaveData {
   try {
@@ -50,6 +56,7 @@ export function loadSaveData(): SaveData {
       isMuted: Boolean(parsed.isMuted),
       vibration: parsed.vibration !== false,
       visitors: readVisitorLog(parsed.visitors),
+      garden: readGarden(parsed.garden, typeof parsed.totalPetals === 'number' ? parsed.totalPetals : 0),
     };
     return merged;
   } catch {
@@ -69,11 +76,7 @@ export function persistSaveData(data: SaveData): void {
 export function bankPetals(current: SaveData, petals: number): SaveData {
   if (petals <= 0) return current;
   const totalPetals = current.totalPetals + petals;
-  const bestScoreAny = Math.max(...Object.values(current.highScores));
-  const unlockedSkins = SKINS
-    .filter((s) => current.unlockedSkins.includes(s.id) || s.checkUnlock({ totalPetals, bestScoreAny }))
-    .map((s) => s.id);
-  const next = { ...current, totalPetals, unlockedSkins };
+  const next = { ...current, totalPetals };
   persistSaveData(next);
   return next;
 }
@@ -91,6 +94,7 @@ export function recordGameResult(
   }
 ): {
   visit: VisitResult | null;
+  titleGift: number;
   nextSave: SaveData;
   isNewRecord: boolean;
   newlyUnlockedSkins: SkinId[];
@@ -99,7 +103,6 @@ export function recordGameResult(
   const { mode, score, petalsCollected, maxCombo, skin, durationSec, waveReached } = params;
   const prevBest = current.highScores[mode] ?? 0;
   const isNewRecord = score > prevBest && score > 0;
-  const nextTotalPetals = current.totalPetals + petalsCollected;
 
   const nextHighScores: Record<GameMode, number> = {
     ...current.highScores,
@@ -134,15 +137,17 @@ export function recordGameResult(
   const newlyUnlockedSkins: SkinId[] = [];
   const nextUnlocked = new Set<SkinId>(current.unlockedSkins);
   for (const s of SKINS) {
-    if (!nextUnlocked.has(s.id) && s.checkUnlock({ totalPetals: nextTotalPetals, bestScoreAny })) {
+    if (!nextUnlocked.has(s.id) && s.checkUnlock({ bestScoreAny })) {
       nextUnlocked.add(s.id);
       newlyUnlockedSkins.push(s.id);
     }
   }
 
   const { log, visit } = welcomeVisitor(current.visitors, {
-    mode, petalsCollected, maxCombo, waveReached, totalPetals: nextTotalPetals,
+    mode, petalsCollected, maxCombo, waveReached, treeGrowth: current.garden.growth,
   });
+  const titleGift = TITLE_GIFT
+    * (getPlayerTitle(nextHighScores).index - getPlayerTitle(current.highScores).index);
 
   const nextSave: SaveData = {
     ...current,
@@ -151,15 +156,18 @@ export function recordGameResult(
       ...current.rankings,
       [mode]: nextList,
     },
-    totalPetals: nextTotalPetals,
+    totalPetals: current.totalPetals + petalsCollected + titleGift + (visit?.gift ?? 0),
     unlockedSkins: Array.from(nextUnlocked),
     visitors: log,
+    // The same real play that brings a visitor also moves the tree to its next wish.
+    garden: visit ? nextWish(current.garden) : current.garden,
   };
 
   persistSaveData(nextSave);
 
   return {
     visit,
+    titleGift,
     nextSave,
     isNewRecord,
     newlyUnlockedSkins,

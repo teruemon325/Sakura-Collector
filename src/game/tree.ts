@@ -1,6 +1,9 @@
-// The cherry tree grows from the lifetime petal total already kept in the save.
+// The cherry tree grows with every care (see garden.ts) and never shrinks.
 
 import { drawVisitor } from './drawVisitor';
+import { CARE_MS, drawCareScene, drawDecor } from './gardenArt';
+import type { AccessoryId, CareId, DecorId } from './garden';
+import type { SkinDef } from './types';
 import type { VisitorId } from './visitors';
 
 export interface TreeStage {
@@ -10,7 +13,7 @@ export interface TreeStage {
 }
 
 export const TREE_STAGES: TreeStage[] = [
-  { at: 0, name: '苗木', message: '小さな苗木。集めた花びらで大きく育つよ。' },
+  { at: 0, name: '苗木', message: '小さな苗木。お世話をすると大きく育つよ。' },
   { at: 100, name: 'つぼみ', message: '枝先に、ふっくらとつぼみがついたよ！' },
   { at: 500, name: '三分咲き', message: 'ぽつぽつと花が開きはじめたよ！' },
   { at: 1000, name: '五分咲き', message: '枝いっぱいまで、あと半分！' },
@@ -44,13 +47,26 @@ export function getTreeProgress(petals: number) {
   };
 }
 
-/** What a round brought: the newest stage and the guests reached by it. */
+/** What a care brought: the newest stage and the guests reached by it. */
 export function getTreeGrowth(before: number, after: number) {
   const from = getTreeProgress(before);
   const to = getTreeProgress(after);
   return {
     newStage: to.index > from.index ? to.stage : null,
     newGuests: TREE_GUESTS.filter((guest) => before < guest.at && after >= guest.at),
+  };
+}
+
+const RING_GROWTH = 2000;
+
+/** After the last stage the trunk keeps adding rings, so there is always a next goal. */
+export function getTreeRings(growth: number) {
+  const extra = growth - TREE_STAGES[TREE_STAGES.length - 1].at;
+  if (extra < 0) return null;
+  return {
+    rings: Math.floor(extra / RING_GROWTH),
+    remaining: RING_GROWTH - (extra % RING_GROWTH),
+    ratio: (extra % RING_GROWTH) / RING_GROWTH,
   };
 }
 
@@ -273,15 +289,37 @@ export interface TreeBackdrops {
 }
 
 export class TreePainter {
-  private still: HTMLCanvasElement;
+  private still = document.createElement('canvas');
+  private petals = -1;
+  private visitors: VisitorId[] = [];
+  private decor: DecorId[] = [];
+  private care: { id: CareId; start: number; skin: SkinDef; accessory: AccessoryId | null } | null = null;
 
-  constructor(private petals: number, private scale: number, private scenes: TreeBackdrops, private visitors: VisitorId[] = []) {
-    this.still = document.createElement('canvas');
-    this.still.width = TREE_WIDTH * scale;
-    this.still.height = TREE_HEIGHT * scale;
+  constructor(private scale: number, private scenes: TreeBackdrops) {}
+
+  show(growth: number, visitors: VisitorId[], decor: DecorId[]) {
+    this.visitors = visitors;
+    this.decor = decor;
+    if (growth === this.petals) return;
+    this.petals = growth;
+    this.still.width = TREE_WIDTH * this.scale;
+    this.still.height = TREE_HEIGHT * this.scale;
     const ctx = this.still.getContext('2d')!;
-    ctx.scale(scale, scale);
-    paintTree(ctx, petals);
+    ctx.scale(this.scale, this.scale);
+    paintTree(ctx, growth);
+  }
+
+  playCare(id: CareId, skin: SkinDef, accessory: AccessoryId | null) {
+    this.care = { id, start: performance.now(), skin, accessory };
+  }
+
+  private place(ctx: Ctx, id: DecorId, x: number, y: number, time: number, lit: boolean, size = 1) {
+    if (!this.decor.includes(id)) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size, size);
+    drawDecor(ctx, id, time, lit);
+    ctx.restore();
   }
 
   draw(ctx: Ctx, time: number) {
@@ -307,6 +345,10 @@ export class TreePainter {
       ctx.fillRect(0, 0, TREE_WIDTH, TREE_HEIGHT);
     }
 
+    const lit = night || gold;
+    // In the gap between the trunk and the tea seat, below the crown
+    this.place(ctx, 'PAGODA', 122, GROUND + 10, time, lit, 0.68);
+
     // A grassy mound
     const grass = ctx.createLinearGradient(0, GROUND - 14, 0, TREE_HEIGHT);
     for (const [stop, colour] of gold
@@ -322,7 +364,7 @@ export class TreePainter {
     ctx.lineTo(TREE_WIDTH, TREE_HEIGHT);
     ctx.fill();
 
-    if (has('石灯籠')) this.lantern(ctx, 322, GROUND + 22, night || gold);
+    if (has('石灯籠')) this.lantern(ctx, 318, GROUND + 14, lit);
     if (has('花びらのじゅうたん')) {
       for (let i = 0; i < 90; i++) {
         const x = 200 + Math.sin(i * 12.9) * 165;
@@ -367,7 +409,7 @@ export class TreePainter {
         ctx.fill();
       }
     }
-    if (has('小鳥')) this.bird(ctx, 86, GROUND + 14 - Math.max(0, Math.sin(time * 0.004)) * 4);
+    if (has('小鳥')) this.bird(ctx, 126, GROUND + 14 - Math.max(0, Math.sin(time * 0.004)) * 4);
     if (has('ちょうちょ') && !night) {
       for (const i of [0, 1]) {
         const x = (i ? 285 : 112) + Math.sin(time * 0.0007 + i * 2) * 34;
@@ -399,6 +441,17 @@ export class TreePainter {
         ctx.arc(x, y, 2, 0, TAU);
         ctx.fill();
       }
+    }
+
+    this.place(ctx, 'LANTERNS', 0, 0, time, lit);
+    this.place(ctx, 'KOINOBORI', 388, GROUND + 30, time, lit, 0.9);
+    this.place(ctx, 'TEA', 54, GROUND + 42, time, lit, 0.92);
+    this.place(ctx, 'BRIDGE', 333, GROUND + 53, time, lit, 1.05);
+    this.place(ctx, 'DANGO', 103, GROUND + 57, time, lit, 0.95);
+    if (this.care) {
+      const t = (performance.now() - this.care.start) / CARE_MS;
+      if (t >= 1) this.care = null;
+      else drawCareScene(ctx, this.care.id, t, time, this.care.skin, this.care.accessory, GROUND);
     }
 
     // The latest visitors enjoy the view

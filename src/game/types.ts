@@ -1,3 +1,4 @@
+import type { GardenState } from './garden';
 import type { VisitorLog } from './visitors';
 
 export type GameState = 'START' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'GAMEOVER';
@@ -48,7 +49,9 @@ export interface SkinDef {
   name: string;
   subtitle: string;
   unlockHint: string;
-  checkUnlock: (stats: { totalPetals: number; bestScoreAny: number }) => boolean;
+  /** Petals it costs in the shop; skins without a price are earned. */
+  price?: number;
+  checkUnlock: (stats: { bestScoreAny: number }) => boolean;
   colors: {
     bodyDay: string;
     bodyNight: string;
@@ -80,6 +83,7 @@ export interface RankEntry {
 export interface SaveData {
   highScores: Record<GameMode, number>;
   rankings: Record<GameMode, RankEntry[]>;
+  /** Petals in hand. Collecting adds to them, caring for the tree and shopping take from them. */
   totalPetals: number;
   unlockedSkins: SkinId[];
   selectedSkin: SkinId;
@@ -88,6 +92,7 @@ export interface SaveData {
   isMuted: boolean;
   vibration: boolean;
   visitors: VisitorLog;
+  garden: GardenState;
 }
 
 export interface ActiveBuffs {
@@ -286,8 +291,9 @@ export const SKINS: SkinDef[] = [
     id: 'SAKURA_MOCHI',
     name: 'さくらもち',
     subtitle: '春色ピンク＆桜の葉',
-    unlockHint: '累計花びら 30枚で解放',
-    checkUnlock: ({ totalPetals }) => totalPetals >= 30,
+    unlockHint: 'お店で買えます',
+    price: 150,
+    checkUnlock: () => false,
     colors: {
       bodyDay: '#f9a8d4',
       bodyNight: '#db2777',
@@ -308,8 +314,9 @@ export const SKINS: SkinDef[] = [
     id: 'MATCHA',
     name: '抹茶わびさび',
     subtitle: '京都の茶室スタイル',
-    unlockHint: '累計花びら 100枚で解放',
-    checkUnlock: ({ totalPetals }) => totalPetals >= 100,
+    unlockHint: 'お店で買えます',
+    price: 300,
+    checkUnlock: () => false,
     colors: {
       bodyDay: '#65a30d',
       bodyNight: '#3f6212',
@@ -330,8 +337,9 @@ export const SKINS: SkinDef[] = [
     id: 'YOZAKURA',
     name: '夜桜ネオン',
     subtitle: '夜に映える幻想モデル',
-    unlockHint: '累計花びら 250枚で解放',
-    checkUnlock: ({ totalPetals }) => totalPetals >= 250,
+    unlockHint: 'お店で買えます',
+    price: 600,
+    checkUnlock: () => false,
     colors: {
       bodyDay: '#4338ca',
       bodyNight: '#312e81',
@@ -376,8 +384,9 @@ export const SKINS: SkinDef[] = [
     id: 'SPIRIT',
     name: '桜の精霊',
     subtitle: '伝説のパールホワイト',
-    unlockHint: '累計500枚 または 250点以上',
-    checkUnlock: ({ totalPetals, bestScoreAny }) => totalPetals >= 500 || bestScoreAny >= 250,
+    unlockHint: '1プレイで250点以上、またはお店で',
+    price: 1000,
+    checkUnlock: ({ bestScoreAny }) => bestScoreAny >= 250,
     colors: {
       bodyDay: '#fff1f2',
       bodyNight: '#ffe4e6',

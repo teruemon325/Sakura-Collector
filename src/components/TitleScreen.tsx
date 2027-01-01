@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen, Check, Crown, Gamepad2, Hand, Infinity as InfinityIcon, Play,
-  Medal, Shirt, Smartphone, TreeDeciduous, Trophy, Volume2, VolumeX, Wind, X,
+  Medal, Smartphone, Store, TreeDeciduous, Trophy, Volume2, VolumeX, Wind, X,
 } from 'lucide-react';
-import { ControlMode, GameMode, MODE_META, SaveData, SkinId, SKINS } from '../game/types';
+import { ControlMode, GameMode, MODE_META, SaveData, SkinId } from '../game/types';
 import { getPlayerTitle } from '../game/playerTitle';
 import { PlayerTitlePanel } from './PlayerTitlePanel';
-import { ItemGuideList, RankingBoard, SkinCloset } from './MenuPanels';
-import { RobotPreview } from './RobotPreview';
+import { ItemGuideList, RankingBoard } from './MenuPanels';
+import { Shop } from './Shop';
+import { AccessoryId, CareId, careOffer, DecorId } from '../game/garden';
 import { TreePanel } from './SakuraTree';
 import garden from '../assets/images/garden.webp';
 import portrait from '../assets/images/garden-tall.webp';
@@ -23,15 +24,20 @@ const modes = [
 const panels = {
   tree: { name: '桜の木', icon: TreeDeciduous },
   guide: { name: '遊び方', icon: BookOpen },
-  skins: { name: 'きせかえ', icon: Shirt },
+  shop: { name: 'さくら屋', icon: Store },
   ranks: { name: 'ランキング', icon: Trophy },
 };
-type Panel = keyof typeof panels;
+export type Panel = keyof typeof panels;
 
 interface TitleProps {
   save: SaveData;
   onMode: (mode: GameMode) => void;
+  /** Menu to open at once, when coming from the results. */
+  startPanel: Panel | null;
   onSkin: (skin: SkinId) => void;
+  onCare: (id: CareId) => void;
+  onDecor: (id: DecorId) => void;
+  onAccessory: (id: AccessoryId) => void;
   onControls: (controls: ControlMode) => void;
   onMute: () => void;
   onVibration: () => void;
@@ -50,7 +56,9 @@ export function Blossom({ size = 24 }: { size?: number }) {
   </svg>;
 }
 
-function GardenMenu({ panel, save, onClose, onSkin, onControls, onVibration }: Pick<TitleProps, 'save' | 'onSkin' | 'onControls' | 'onVibration'> & {
+type MenuActions = Pick<TitleProps, 'save' | 'onSkin' | 'onCare' | 'onDecor' | 'onAccessory' | 'onControls' | 'onVibration'>;
+
+function GardenMenu({ panel, save, onClose, onSkin, onCare, onDecor, onAccessory, onControls, onVibration }: MenuActions & {
   panel: Panel;
   onClose: () => void;
 }) {
@@ -86,8 +94,8 @@ function GardenMenu({ panel, save, onClose, onSkin, onControls, onVibration }: P
             </div>}
             <p>PCでは ← → で移動、Space でジャンプ、Shift でダッシュ、P で一時停止。</p>
           </>}
-          {panel === 'tree' && <TreePanel petals={save.totalPetals} visitors={save.visitors} />}
-          {panel === 'skins' && <SkinCloset saveData={save} onSelectSkin={onSkin} />}
+          {panel === 'tree' && <TreePanel save={save} onCare={onCare} />}
+          {panel === 'shop' && <Shop save={save} onSkin={onSkin} onDecor={onDecor} onAccessory={onAccessory} />}
           {panel === 'ranks' && <>
             <PlayerTitlePanel highScores={save.highScores} />
             <RankingBoard saveData={save} mode={rankingMode} onChangeMode={setRankingMode} />
@@ -98,8 +106,8 @@ function GardenMenu({ panel, save, onClose, onSkin, onControls, onVibration }: P
   );
 }
 
-export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibration, onStart }: TitleProps) {
-  const [panel, setPanel] = useState<Panel | null>(null);
+export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...actions }: TitleProps) {
+  const [panel, setPanel] = useState<Panel | null>(startPanel);
   const mode = save.selectedMode;
   const { title } = getPlayerTitle(save.highScores);
   // Sits on the mode card; short landscape screens show the copy in the top bar instead.
@@ -108,7 +116,8 @@ export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibrat
       <Medal size={16} />{title.name}
     </button>
   );
-  const equipped = SKINS.find(skin => skin.id === save.selectedSkin) ?? SKINS[0];
+  const { wish } = save.garden;
+  const wishReady = wish !== null && careOffer(save.garden, wish).price <= save.totalPetals;
   return (
     <main className="garden">
       <picture>
@@ -123,7 +132,7 @@ export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibrat
       </div>
       <header className="garden-bar">
         <div className="counters">
-          <span><Blossom /><small>累計</small>{save.totalPetals.toLocaleString('ja-JP')}<small>枚</small></span>
+          <span><Blossom /><small>花びら</small>{save.totalPetals.toLocaleString('ja-JP')}<small>枚</small></span>
           <span><Crown size={22} fill="#ffcf45" stroke="#c77b21" /><small>ベスト</small>{save.highScores[mode].toLocaleString('ja-JP')}<small>pt</small></span>
           {titleBadge}
         </div>
@@ -157,14 +166,15 @@ export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibrat
             {(Object.keys(panels) as Panel[]).map(id => {
               const { name, icon: Icon } = panels[id];
               return <button key={id} onClick={() => setPanel(id)}>
-                {id === 'skins' ? <RobotPreview skin={equipped} size={32} /> : <Icon size={21} />}
+                <Icon size={21} />
                 {name}
+                {id === 'tree' && wishReady && <em>お願い</em>}
               </button>;
             })}
           </nav>
         </div>
       </div>
-      {panel && <GardenMenu panel={panel} save={save} onSkin={onSkin} onControls={onControls} onVibration={onVibration} onClose={() => setPanel(null)} />}
+      {panel && <GardenMenu panel={panel} save={save} {...actions} onClose={() => setPanel(null)} />}
     </main>
   );
 }

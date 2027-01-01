@@ -42,12 +42,13 @@ import {
   UpgradeChoice,
 } from './game/types';
 import { bankPetals, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
+import { AccessoryId, applyCare, buyAccessory, buyDecor, buySkin, CareId, DecorId, toggleAccessory, toggleDecor } from './game/garden';
 import { getPlayerTitle } from './game/playerTitle';
 import { audioManager } from './game/audio';
 import { SakuraGameEngine } from './game/engine';
 import { GameControls } from './components/GameControls';
 import { LastResultInfo, ResultScreen } from './components/ResultScreen';
-import { Blossom, TitleScreen } from './components/TitleScreen';
+import { Blossom, Panel, TitleScreen } from './components/TitleScreen';
 
 const INITIAL_HUD: HudSnapshot = {
   score: 0,
@@ -124,6 +125,7 @@ export default function App() {
     renderGameState(next);
   }, []);
 
+  const [startPanel, setStartPanel] = useState<Panel | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [lastResult, setLastResult] = useState<LastResultInfo | null>(null);
   const [waveBanner, setWaveBanner] = useState<WaveBannerInfo | null>(null);
@@ -158,7 +160,7 @@ export default function App() {
     });
   }, []);
 
-  /** Send the petals of an unfinished round to the tree. Safe to call at any time. */
+  /** Keep the petals of an unfinished round. Safe to call at any time. */
   const bankRound = useCallback(() => {
     const petals = engineRef.current?.takeUnbankedPetals() ?? 0;
     if (!petals) return;
@@ -216,7 +218,7 @@ export default function App() {
       },
       onGameOver: (res) => {
         const currentSave = saveDataRef.current;
-        const { nextSave, visit, isNewRecord, newlyUnlockedSkins, rankPosition } = recordGameResult(
+        const { nextSave, visit, titleGift, isNewRecord, newlyUnlockedSkins, rankPosition } = recordGameResult(
           currentSave,
           {
             mode: currentSave.selectedMode,
@@ -232,8 +234,9 @@ export default function App() {
         setSaveData(nextSave);
         setLastResult({
           ...res,
-          petalsBefore: nextSave.totalPetals - res.petalsCollected,
+          petalsBefore: currentSave.totalPetals,
           visit,
+          titleGift,
           titleBefore: getPlayerTitle(currentSave.highScores).index,
           isNewRecord,
           newlyUnlockedSkins,
@@ -247,6 +250,7 @@ export default function App() {
       },
     });
     engine.setSkin(saveDataRef.current.selectedSkin);
+    engine.setAccessory(saveDataRef.current.garden.wearing);
     engineRef.current = engine;
 
     let rafId = 0;
@@ -285,7 +289,8 @@ export default function App() {
   // Keep engine skin synced when changed in wardrobe
   useEffect(() => {
     engineRef.current?.setSkin(saveData.selectedSkin);
-  }, [saveData.selectedSkin]);
+    engineRef.current?.setAccessory(saveData.garden.wearing);
+  }, [saveData.selectedSkin, saveData.garden.wearing]);
 
   const startCountdown = useCallback((resume: boolean) => {
     clearCountdownTimers();
@@ -392,7 +397,8 @@ export default function App() {
     [bankRound, clearWaveBanner, startCountdown]
   );
 
-  const returnToTitle = () => {
+  const returnToTitle = (panel: Panel | null = null) => {
+    setStartPanel(panel);
     bankRound();
     clearCountdownTimers();
     clearWaveBanner();
@@ -416,8 +422,27 @@ export default function App() {
     updateSave((prev) => ({ ...prev, selectedMode: mode }));
   };
 
+  /** Put on a skin, buying it first if it is for sale. */
   const handleSelectSkin = (skinId: SkinId) => {
-    updateSave((prev) => ({ ...prev, selectedSkin: skinId }));
+    if (!saveData.unlockedSkins.includes(skinId)) audioManager.playUnlock();
+    updateSave((prev) => (prev.unlockedSkins.includes(skinId) ? { ...prev, selectedSkin: skinId } : buySkin(prev, skinId)));
+  };
+
+  const handleCare = (id: CareId) => {
+    audioManager.playPowerup();
+    updateSave((prev) => applyCare(prev, id));
+  };
+
+  const handleDecor = (id: DecorId) => {
+    const owned = saveData.garden.decor.includes(id);
+    if (!owned) audioManager.playUnlock();
+    updateSave((prev) => (owned ? toggleDecor(prev, id) : buyDecor(prev, id)));
+  };
+
+  const handleAccessory = (id: AccessoryId) => {
+    const owned = saveData.garden.accessories.includes(id);
+    if (!owned) audioManager.playUnlock();
+    updateSave((prev) => (owned ? toggleAccessory(prev, id) : buyAccessory(prev, id)));
   };
 
   const handleSelectControlMode = (controlMode: ControlMode) => {
@@ -460,7 +485,11 @@ export default function App() {
       save={saveData}
       onMode={handleSelectMode}
       onControls={handleSelectControlMode}
+      startPanel={startPanel}
       onSkin={handleSelectSkin}
+      onCare={handleCare}
+      onDecor={handleDecor}
+      onAccessory={handleAccessory}
       onMute={toggleMute}
       onVibration={toggleVibration}
       onStart={() => startGame()}
@@ -816,7 +845,7 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        onClick={returnToTitle}
+                        onClick={() => returnToTitle()}
                         className="w-full py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Home size={14} />
@@ -841,12 +870,11 @@ export default function App() {
                   result={lastResult}
                   mode={currentMode}
                   best={currentModeBest}
-                  highScores={saveData.highScores}
-                  visitors={saveData.visitors.recent}
-                  selectedSkin={saveData.selectedSkin}
+                  save={saveData}
                   onSkin={handleSelectSkin}
                   onRetry={() => startGame()}
-                  onTitle={returnToTitle}
+                  onTitle={() => returnToTitle()}
+                  onTree={() => returnToTitle('tree')}
                 />
               )}
             </AnimatePresence>

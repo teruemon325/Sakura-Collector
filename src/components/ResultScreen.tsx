@@ -1,21 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Heart, Medal, RotateCcw, Sparkles } from 'lucide-react';
-import { GameMode, getBloomRank, getSkinById, MODE_META, SkinId } from '../game/types';
-import { getTreeGrowth, getTreeProgress } from '../game/tree';
+import { GameMode, getBloomRank, getSkinById, MODE_META, SaveData, SkinId } from '../game/types';
+import { getCare } from '../game/garden';
 import { getPlayerTitle } from '../game/playerTitle';
-import { getVisitor, VisitorId, VisitResult } from '../game/visitors';
+import { getVisitor, VisitResult } from '../game/visitors';
 import { VisitorPortrait } from './VisitorBook';
 import { Blossom } from './TitleScreen';
 import { RobotPreview } from './RobotPreview';
-import { TreeBar, TreeCanvas } from './SakuraTree';
+import { CareIcon } from './Shop';
+import { TreeCanvas } from './SakuraTree';
 
 export interface LastResultInfo {
   score: number;
   petalsCollected: number;
-  /** Lifetime petals before this round. */
+  /** Petals in hand before this round. */
   petalsBefore: number;
   visit: VisitResult | null;
+  titleGift: number;
   /** Index of the player title before this round. */
   titleBefore: number;
   maxCombo: number;
@@ -30,12 +32,12 @@ interface ResultScreenProps {
   result: LastResultInfo;
   mode: GameMode;
   best: number;
-  highScores: Record<GameMode, number>;
-  visitors: VisitorId[];
-  selectedSkin: SkinId;
+  save: SaveData;
   onSkin: (skin: SkinId) => void;
   onRetry: () => void;
   onTitle: () => void;
+  /** Go straight to the tree. */
+  onTree: () => void;
 }
 
 /** Count from one value up to another, ending exactly on it. */
@@ -59,17 +61,13 @@ function useCountUp(from: number, to: number, delay: number, duration = 900) {
   return value;
 }
 
-export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, highScores, visitors, selectedSkin, onSkin, onRetry, onTitle }) => {
+export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, save, onSkin, onRetry, onTitle, onTree }) => {
   const rank = getBloomRank(result.score, mode);
-  const petalsAfter = result.petalsBefore + result.petalsCollected;
-  const { newStage, newGuests } = getTreeGrowth(result.petalsBefore, petalsAfter);
-  const player = getPlayerTitle(highScores);
+  const { selectedSkin, garden: { wish } } = save;
+  const player = getPlayerTitle(save.highScores);
   const promoted = player.index > result.titleBefore;
   const score = useCountUp(0, result.score, 150);
-  const petals = useCountUp(result.petalsBefore, petalsAfter, 700, 1100);
-  const grown = newStage
-    ? `桜の木が「${newStage.name}」に育った！`
-    : newGuests.length ? `桜の木に「${newGuests.map((guest) => guest.name).join('・')}」が加わった！` : null;
+  const petals = useCountUp(result.petalsBefore, save.totalPetals, 700, 1100);
 
   return (
     <motion.div
@@ -81,7 +79,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, 
         <div className="result-body">
           <section className="result-score">
             <header>
-              <RobotPreview skin={getSkinById(selectedSkin)} size={84} animated happy={rank.grade !== 'C' || result.isNewRecord} />
+              <RobotPreview skin={getSkinById(selectedSkin)} accessory={save.garden.wearing} size={84} animated happy={rank.grade !== 'C' || result.isNewRecord} />
               <div>
                 <h2><Blossom />リザルト</h2>
                 <p>
@@ -126,17 +124,17 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, mode, best, 
           </section>
 
           <section className="result-tree">
-            <div className="tree-thumb"><TreeCanvas petals={petalsAfter} visitors={visitors} /></div>
+            <div className="tree-thumb"><TreeCanvas garden={save.garden} visitors={save.visitors.recent} /></div>
             <div>
-              <h3>桜の木<b>+{result.petalsCollected.toLocaleString('ja-JP')}枚</b></h3>
-              <p>{getTreeProgress(petals).stage.name}・累計 {petals.toLocaleString('ja-JP')}枚</p>
-              <TreeBar petals={petals} />
+              <h3>集めた花びら<b>+{result.petalsCollected.toLocaleString('ja-JP')}枚</b></h3>
+              {result.visit && <p className="gift">お客さんのお礼<b>+{result.visit.gift}枚</b></p>}
+              {result.titleGift > 0 && <p className="gift">称号アップのお祝い<b>+{result.titleGift}枚</b></p>}
+              <p className="total">持っている花びら<b>{petals.toLocaleString('ja-JP')}枚</b></p>
             </div>
-            {grown && (
-              <motion.p className="grown" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 1.5, type: 'spring' }}>
-                <Sparkles size={15} />{grown}
-              </motion.p>
-            )}
+            <button type="button" onClick={onTree}>
+              {wish ? <><CareIcon id={wish} size={30} /><span>「{getCare(wish).wish}」</span></> : <span>桜の木のようすを見よう</span>}
+              <b>お世話へ</b>
+            </button>
           </section>
 
           {result.visit && (

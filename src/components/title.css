@@ -385,3 +385,65 @@
   .garden .player-title { display: none; }
   .garden .counters .player-title { display: flex; }
 }
+/* Caring for the tree */
+.tree-says { position: absolute; left: 50%; top: 50px; translate: -50% 0; max-width: 92%; padding: 5px 14px; border-radius: 16px; background: #fffdf7f5; box-shadow: 0 2px 7px #59394f40; font-size: 14px; font-weight: 800; white-space: nowrap; }
+.tree-says[data-news=true] { color: #7a3d06; background: #ffedb0; }
+.tree-panel .tree-bar { margin-top: 10px; }
+.care-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 12px; }
+.care-row button { position: relative; display: grid; place-items: center; height: 56px; border-radius: 15px; border: 2px solid #f0e2ec; background: white; }
+.care-row button[aria-pressed=true] { border-color: #fb79aa; background: #fff0f6; }
+.care-row [data-locked=true] canvas { filter: grayscale(1); opacity: .35; }
+.care-row em, .garden nav em { position: absolute; top: -8px; right: -4px; padding: 1px 6px; border-radius: 9px; font-size: 10px; font-style: normal; font-weight: 800; color: white; background: #ea3873; box-shadow: 0 0 0 2px white; }
+.garden nav button { position: relative; }
+.care-detail { margin-top: 9px; padding: 11px 13px; border-radius: 18px; background: linear-gradient(135deg, #effae4, #fff6e2); }
+.care-detail header { all: unset; display: flex; justify-content: space-between; align-items: center; }
+.care-detail .effect { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 2px; font-weight: 800; color: #3c7a33; }
+.care-detail .effect em { padding: 1px 8px; border-radius: 9px; font-size: 11px; font-style: normal; color: #7a3d06; background: #ffd970; }
+.care-detail .fact { margin-top: 9px; font-size: 12px; color: #5f5270; }
+.care-detail .fact b { display: block; color: #a04b0b; }
+.petal-count { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 800; color: #b21d55; font-variant-numeric: tabular-nums; }
+.petal-count svg { width: 19px; height: 19px; }
+.petal-count small { font-size: 11px; }
+.pay, .use { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 9px; width: 100%; min-height: 44px; margin-top: 8px; padding: 9px 8px; border-radius: 14px; font-size: 15px; font-weight: 800; color: white; background: linear-gradient(#ff6e9b, #e5346f); box-shadow: inset 0 -3px #b91c53; }
+.pay small { font-size: 11px; font-weight: 700; }
+.pay:disabled { color: #75667f; background: #e9e0ec; box-shadow: none; }
+.use { color: #a51858; background: #ffe1ed; box-shadow: inset 0 0 0 2px #fb79aa; }
+/* Shop */
+.shop-keeper { display: flex; align-items: center; gap: 8px; padding-right: 12px; border-radius: 18px; background: linear-gradient(135deg, #fff0cf, #ffe6ef); }
+.shop-keeper p { flex: 1; font-weight: 700; line-height: 1.35; }
+.shelves button { font-size: min(12px, 3.3vw); padding-inline: 2px; white-space: nowrap; }
+.goods { display: flex; align-items: center; gap: 11px; min-height: 142px; padding: 10px 12px; border-radius: 18px; background: linear-gradient(135deg, #eef7ff, #fff0f5); }
+.goods > canvas { flex-shrink: 0; }
+.goods > div { flex: 1; min-width: 0; }
+.goods h3 { color: #b21d55; font-size: 17px; }
+.goods .later, .goods .using { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-weight: 700; color: #6b5b78; }
+.goods-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 12px; }
+.goods-grid button { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-radius: 14px; border: 2px solid #f0e2ec; background: white; font-size: min(12px, 3.2vw); font-weight: 700; white-space: nowrap; }
+.goods-grid button[aria-pressed=true] { border-color: #fb79aa; background: #fff0f6; }
+.goods-grid [data-locked=true] canvas { filter: grayscale(.8); opacity: .45; }
+.goods-grid small { color: #a04b0b; }
+/* Keep the tree and the care button on screen together */
+.tree-view { max-width: clamp(165px, calc((100dvh - 432px) * 1.05), 46dvh); }
+.tree-says { width: max-content; white-space: normal; text-align: center; line-height: 1.3; }
+.shop-keeper p { font-size: min(13px, 3.5vw); white-space: nowrap; }
+@media (max-height: 700px) {
+  .tree-view strong { left: 6px; top: 6px; padding: 2px 10px; font-size: 12px; }
+  .tree-says { top: 32px; padding: 3px 10px; font-size: 11.5px; }
+  .garden-menu .tree-tabs { margin-block: 0 6px; }
+  .garden-menu .tree-tabs button { min-height: 36px; }
+  .tree-panel .tree-bar { margin-top: 6px; }
+  .tree-panel .care-row { margin-top: 9px; }
+  .care-row button { height: 46px; }
+  .care-row canvas { scale: .88; }
+  .care-detail { margin-top: 6px; padding: 6px 11px 10px; }
+  .care-detail .pay { margin-top: 5px; }
+}
+@media (orientation: landscape) and (max-height: 900px) {
+  .garden-menu:has(.tree-panel) { width: min(740px, 94vw); }
+  .tree-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 0 16px; align-items: start; }
+  .tree-view { width: 100%; max-width: 57dvh; }
+  .care-side { grid-column: 2; grid-row: 1 / span 2; }
+  .tree-panel .care-row { margin-top: 8px; }
+  .care-row button { height: 50px; }
+  .tree-panel ol, .tree-panel .tree-note { grid-column: 1 / -1; }
+}

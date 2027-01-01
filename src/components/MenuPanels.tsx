@@ -1,7 +1,6 @@
 import React from 'react';
-import { Check, Lock, Trophy } from 'lucide-react';
-import { COMBO_WINDOW_MS, MAX_EXTRA_SECONDS, GameMode, getBloomRank, getSkinById, MODE_META, SaveData, SkinId, SKINS } from '../game/types';
-import { RobotPreview } from './RobotPreview';
+import { Trophy } from 'lucide-react';
+import { COMBO_WINDOW_MS, MAX_EXTRA_SECONDS, GameMode, getBloomRank, getSkinById, MODE_META, SaveData } from '../game/types';
 
 export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
   const items = [
@@ -94,61 +93,6 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
         <p className="mt-1">1回のジャンプで続けて取ると、2枚目から1枚ごとに＋1点（最大＋3）！ 連打はコンボがたまらないので、着地してひと呼吸おいてからジャンプしよう。</p>
         <p className="mt-1">雹をギリギリでかわすと＋2点。{mode === 'ENDLESS' && 'ウェーブを突破するとハートが1つ回復。'}</p>
         {mode !== 'ENDLESS' && <p className="mt-1">砂時計で延長できるのは合計{MAX_EXTRA_SECONDS}秒まで。</p>}
-      </div>
-    </div>
-  );
-};
-
-interface SkinClosetProps {
-  saveData: SaveData;
-  onSelectSkin: (skinId: SkinId) => void;
-}
-
-export const SkinCloset: React.FC<SkinClosetProps> = ({ saveData, onSelectSkin }) => {
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between text-[11px] text-stone-500">
-        <span>ロボットのきせかえ</span>
-        <span className="font-mono tabular-nums text-stone-600">
-          累計花びら <strong className="text-pink-600">{saveData.totalPetals}</strong> 枚
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-2 pr-0.5">
-        {SKINS.map((skin) => {
-          const unlocked = saveData.unlockedSkins.includes(skin.id);
-          const selected = saveData.selectedSkin === skin.id;
-          return (
-            <button
-              key={skin.id}
-              type="button"
-              disabled={!unlocked}
-              onClick={() => unlocked && onSelectSkin(skin.id)}
-              className={`relative flex flex-col items-center gap-1 p-2 rounded-xl border text-center transition-all ${
-                selected
-                  ? 'bg-pink-50/90 border-pink-400 shadow-xs'
-                  : unlocked
-                    ? 'bg-white border-stone-200 hover:border-pink-200'
-                    : 'bg-stone-50 border-stone-200/70 cursor-not-allowed'
-              }`}
-            >
-              <div className="shrink-0">
-                <RobotPreview skin={skin} size={54} locked={!unlocked} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-center gap-1">
-                  <span className={`text-[11px] font-bold ${unlocked ? 'text-stone-800' : 'text-stone-400'}`}>
-                    {skin.name}
-                  </span>
-                  {selected && <Check className="absolute top-2 right-2 w-3.5 h-3.5 text-pink-600" />}
-                  {!unlocked && <Lock className="absolute top-2 right-2 w-3.5 h-3.5 text-stone-400" />}
-                </div>
-                <p className="text-[10px] text-stone-500 leading-tight mt-0.5">
-                  {unlocked ? skin.subtitle : skin.unlockHint}
-                </p>
-              </div>
-            </button>
-          );
-        })}
       </div>
     </div>
   );
