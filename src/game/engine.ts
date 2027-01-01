@@ -1,6 +1,9 @@
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  COMBO_WINDOW_MS,
+  comboMultiplier,
+  FIRST_WAVE_GOAL,
   DASH_COOLDOWN_MS,
   DASH_DURATION_MS,
   ENDLESS_MAX_LIVES,
@@ -16,6 +19,7 @@ import {
   HudSnapshot,
   ItemType,
   MAGNET_DURATION_MS,
+  MAX_EXTRA_SECONDS,
   SkinDef,
   SkinId,
   SPEED_DURATION_MS,
@@ -211,11 +215,15 @@ export class SakuraGameEngine {
   private paused = false;
   private gameTimeMs = 0;
   private timeLeftSec = GAME_DURATION_SECONDS;
+  private extraSeconds = 0;
   private score = 0;
   private petalsCollected = 0;
   private lives = ENDLESS_MAX_LIVES;
   private maxLives = ENDLESS_MAX_LIVES;
   private combo = 0;
+  private comboUntilMs = 0;
+  private lastMoveMs = -Infinity;
+  private scoreFraction = 0;
   private maxCombo = 0;
   private feverMeter = 0;
   private feverBonusAccum = 0;
@@ -223,7 +231,7 @@ export class SakuraGameEngine {
   // Endless wave & roguelite upgrade state
   private wave = 1;
   private waveProgress = 0;
-  private waveGoal = 30;
+  private waveGoal = FIRST_WAVE_GOAL;
   private waveEvent: EndlessWaveEvent = 'NORMAL';
   private hasShield = false;
   private upgradeLevels: Partial<Record<EndlessUpgradeId, number>> = {};
@@ -346,14 +354,14 @@ export class SakuraGameEngine {
     this.waveProgress = 0;
 
     let event: EndlessWaveEvent = 'NORMAL';
-    let goal = 30;
+    let goal: number;
 
     if (waveNum === 1) {
       event = 'NORMAL';
-      goal = 30;
+      goal = FIRST_WAVE_GOAL;
     } else if (waveNum === 2) {
       event = 'NORMAL';
-      goal = 38;
+      goal = 28;
     } else if (waveNum === 3) {
       event = 'BREEZE';
       goal = 45;
@@ -516,9 +524,10 @@ export class SakuraGameEngine {
 
     const specialBoost = (isStorm ? 0.025 : 0) + (isHailTrial ? 0.02 : 0) + luckLv * 0.016;
     const heartBoost = (isStorm ? 0.04 : 0) + (isBreezeWave ? 0.04 : 0) + luckLv * 0.032;
+    // Ease into hazards before the first upgrade, then ramp towards full difficulty.
     const hailExtra =
       (isStorm ? 0.09 : 0) +
-      (isEndless ? 0.06 + Math.min(0.36, endlessLevel * 0.055) : 0) +
+      (isEndless ? this.endlessHailAdjustment(endlessLevel) : 0) +
       (isHailTrial ? 0.14 : 0);
 
     if (r < 0.025 + specialBoost * 0.35) {
@@ -526,7 +535,7 @@ export class SakuraGameEngine {
       item.vx = (Math.random() - 0.5) * 0.8;
       item.vy = 1.5 + Math.random() * 0.8;
       item.size = 11;
-    } else if (!isEndless && r < 0.048 + specialBoost * 0.7) {
+    } else if (!isEndless && this.extraSeconds < MAX_EXTRA_SECONDS && r < 0.048 + specialBoost * 0.7) {
       item.type = 'CLOCK';
       item.vx = (Math.random() - 0.5) * 0.7;
       item.vy = 1.5 + Math.random() * 0.8;
@@ -549,6 +558,13 @@ export class SakuraGameEngine {
     }
   }
 
+  private endlessHailAdjustment(level: number) {
+    // Base hail probability is 16%. Begin at 3%, reaching 11% over 20 seconds.
+    if (this.wave === 1) return -0.13 + 0.08 * Math.min(1, this.gameTimeMs / 20000);
+    if (this.wave === 2) return 0.02;
+    return 0.06 + Math.min(0.36, level * 0.055);
+  }
+
   private configureHailItem(
     item: FallingItem,
     endlessLevel: number,
@@ -561,8 +577,10 @@ export class SakuraGameEngine {
     const isEndless = this.mode === 'ENDLESS';
 
     if (isEndless) {
-      // Aim a growing portion of hail loosely over the player's current zone from Wave 2+
-      const aimChance = this.wave >= 2 ? Math.min(0.6, 0.22 + endlessLevel * 0.07) : 0.12;
+      // Aimed hail starts gently in wave 2.
+      const aimChance = this.wave < 3
+        ? (this.wave === 1 ? 0 : 0.1)
+        : Math.min(0.6, 0.22 + endlessLevel * 0.07);
       if (!initialScatter && Math.random() < aimChance) {
         const playerCx = this.px + this.pw / 2;
         const spread = Math.max(70, 145 - endlessLevel * 10);
@@ -586,7 +604,7 @@ export class SakuraGameEngine {
         Math.random() * 2.2 +
         endlessLevel * 0.45 +
         (isHailTrial ? 1.1 : 0);
-      item.vy = Math.min(9.2, rawVy);
+      item.vy = Math.min(9.2, rawVy) * (this.wave === 1 ? 0.75 : 1);
     } else {
       item.vx = 0;
       item.vy = 2.7 + Math.random() * 2.0 + (isStorm ? 1.1 : 0);
@@ -662,12 +680,16 @@ export class SakuraGameEngine {
 
     this.gameTimeMs = 0;
     this.timeLeftSec = GAME_DURATION_SECONDS;
+    this.extraSeconds = 0;
     this.score = 0;
     this.petalsCollected = 0;
     this.lives = ENDLESS_MAX_LIVES;
     this.maxLives = ENDLESS_MAX_LIVES;
     this.combo = 0;
     this.maxCombo = 0;
+    this.comboUntilMs = 0;
+    this.lastMoveMs = -Infinity;
+    this.scoreFraction = 0;
     this.feverMeter = 0;
     this.feverBonusAccum = 0;
 
@@ -712,6 +734,7 @@ export class SakuraGameEngine {
     this.paused = paused;
     if (paused) {
       this.clearInputs();
+      this.pushHud(true);
     }
   }
 
@@ -948,7 +971,10 @@ export class SakuraGameEngine {
       if (f.y > CANVAS_HEIGHT - GROUND_HEIGHT - 16) f.y = CANVAS_HEIGHT - GROUND_HEIGHT - 16;
     }
 
+    if (this.gameTimeMs >= this.comboUntilMs) this.combo = 0;
+    const previousX = this.px;
     this.updatePlayer(step);
+    if (Math.abs(this.px - previousX) > 0.1) this.lastMoveMs = this.gameTimeMs;
     this.updateItems(step);
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -1139,6 +1165,7 @@ export class SakuraGameEngine {
     for (let i = 0; i < activeCount; i++) {
       const item = this.items[i];
       const prevItemY = item.y;
+      if (item.type === 'CLOCK' && this.extraSeconds >= MAX_EXTRA_SECONDS) item.type = 'HEART';
 
       if ((isGoldenShower || (isFever && (!isEndless || this.wave === 1))) && item.type === 'HAIL') {
         item.type = 'PETAL';
@@ -1195,10 +1222,19 @@ export class SakuraGameEngine {
         const hailHalfW = item.size > 11 ? 24 : 21;
         const hitBodyX = Math.abs(item.x - playerCx) <= hailHalfW;
         const hitBodyY = item.y >= this.py - 14 && item.y <= this.py + this.ph - 6;
+        // A single crossing of the ground line prevents repeat dodge rewards.
+        const feet = CANVAS_HEIGHT - GROUND_HEIGHT - 6;
         if (hitBodyX && hitBodyY) {
           this.handleCollision(item);
           this.resetItem(item, false);
           if (!this.running) return;
+        } else if (
+          prevItemY <= feet && item.y > feet && this.isGrounded &&
+          this.gameTimeMs >= this.invulnUntil && this.gameTimeMs - this.lastMoveMs < 300 &&
+          !hitBodyX && Math.abs(item.x - playerCx) <= hailHalfW + 12
+        ) {
+          this.score += 2;
+          this.addFloatingText(playerCx, this.py - 32, '回避 +2', '#0369a1');
         }
       } else {
         const relPrevY = prevItemY - prevBasketRimY;
@@ -1225,9 +1261,18 @@ export class SakuraGameEngine {
     }
   }
 
+  private advanceCombo() {
+    this.combo += 1;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.comboUntilMs = this.gameTimeMs + COMBO_WINDOW_MS;
+    if (this.combo === 10 || this.combo === 20) {
+      this.addFloatingText(this.px + this.pw / 2, this.py - 52, `コンボ ×${comboMultiplier(this.combo)}`, '#be185d', 1.2);
+      audioManager.playPowerup();
+    }
+  }
+
   private handleCollision(item: FallingItem) {
     const isFever = this.isFeverActive();
-    const mult = isFever ? 2 : 1;
     const fxX = this.px + this.pw / 2;
     const fxY = this.py - 20;
 
@@ -1239,8 +1284,7 @@ export class SakuraGameEngine {
         this.getUpgradeLevel('DASH_BREAKER') > 0
       ) {
         this.score += 3;
-        this.combo += 1;
-        if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+        this.advanceCombo();
         this.waveProgress += 1;
         audioManager.playHailSmash();
         this.emitBurst(item.x, item.y, '#7dd3fc', 10, 'shard');
@@ -1290,11 +1334,13 @@ export class SakuraGameEngine {
       return;
     }
 
-    this.combo += 1;
-    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+    // Allow a short stop to line up a catch. Holding against a wall does not count.
+    const airborne = !this.isGrounded;
+    const active = airborne || this.gameTimeMs - this.lastMoveMs <= 650;
+    if (active) this.advanceCombo();
     this.basketBounce = 3.8;
 
-    if (!isFever) {
+    if (!isFever && active) {
       let meterGain = item.type === 'HEART' ? 2 : 1;
       const feverLv = this.getUpgradeLevel('FEVER_MASTER');
       if (feverLv > 0) {
@@ -1311,65 +1357,59 @@ export class SakuraGameEngine {
       }
     }
 
+    const base = item.type === 'HEART' ? 5 : item.type === 'PETAL' ? 1 : 2;
+    const mult = comboMultiplier(this.combo) * (isFever ? 2 : 1);
+    // Carry half-points between catches so the displayed score stays integral.
+    const total = (base + (airborne ? 1 : 0)) * mult + this.scoreFraction;
+    const pts = Math.floor(total);
+    this.scoreFraction = total - pts;
+    this.score += pts;
+    const label = airborne ? `空中 +${pts}` : `+${pts}`;
     if (item.type === 'PETAL') {
-      const pts = 1 * mult;
-      this.score += pts;
       this.petalsCollected += 1;
-      audioManager.playCollect(this.combo);
+      audioManager.playCollect(Math.max(1, this.combo));
       this.emitBurst(item.x, item.y, isFever || item.isFeverBonus ? '#fde047' : '#ffb7c5', isFever ? 9 : 6, 'petal');
       this.addFloatingText(
         fxX,
         fxY,
-        isFever ? `+${pts}` : '+1',
+        label,
         isFever ? '#d97706' : '#db2777',
         isFever ? 1.08 : 0.92
       );
     } else if (item.type === 'HEART') {
-      const pts = 5 * mult;
-      this.score += pts;
       this.petalsCollected += 3;
       this.mood = 'HAPPY';
       this.moodUntil = this.gameTimeMs + 700;
       audioManager.playHeart();
       this.emitBurst(item.x, item.y, '#f43f5e', 14, 'sparkle');
-      this.addFloatingText(fxX, fxY, `+${pts}!`, '#e11d48', 1.25);
+      this.addFloatingText(fxX, fxY, `${label}!`, '#e11d48', 1.25);
     } else if (item.type === 'MAGNET') {
       this.magnetUntilMs = this.gameTimeMs + MAGNET_DURATION_MS;
-      this.score += 2 * mult;
       this.mood = 'HAPPY';
       this.moodUntil = this.gameTimeMs + 800;
       audioManager.playPowerup();
       this.emitBurst(item.x, item.y, '#a855f7', 14, 'sparkle');
-      this.addFloatingText(fxX, fxY, 'マグネット!', '#9333ea', 1.15);
+      this.addFloatingText(fxX, fxY, `吸引 ${label}`, '#9333ea', 1.15);
     } else if (item.type === 'CLOCK') {
-      this.score += 2 * mult;
       this.mood = 'HAPPY';
       this.moodUntil = this.gameTimeMs + 800;
       audioManager.playPowerup();
       this.emitBurst(item.x, item.y, '#0ea5e9', 14, 'sparkle');
-      if (this.mode === 'ENDLESS') {
-        if (this.lives < this.maxLives) {
-          this.lives += 1;
-          this.addFloatingText(fxX, fxY, 'ライフ +1 ♥', '#e11d48', 1.2);
-        } else {
-          this.score += 5 * mult;
-          this.addFloatingText(fxX, fxY, `+${7 * mult} ボーナス!`, '#0284c7', 1.15);
-        }
-      } else {
-        this.timeLeftSec = Math.min(99, this.timeLeftSec + 5);
-        this.addFloatingText(fxX, fxY, '+5秒!', '#0284c7', 1.2);
-      }
+      // Clocks only spawn in timed modes.
+      const seconds = Math.min(5, MAX_EXTRA_SECONDS - this.extraSeconds);
+      this.extraSeconds += seconds;
+      this.timeLeftSec += seconds;
+      this.addFloatingText(fxX, fxY, seconds ? `+${seconds}秒! ${label}` : label, '#0284c7', 1.2);
     } else if (item.type === 'SPEED') {
       this.speedUntilMs = this.gameTimeMs + SPEED_DURATION_MS;
-      this.score += 2 * mult;
       this.mood = 'HAPPY';
       this.moodUntil = this.gameTimeMs + 800;
       audioManager.playPowerup();
       this.emitBurst(item.x, item.y, '#10b981', 14, 'sparkle');
-      this.addFloatingText(fxX, fxY, 'スピードUP!', '#059669', 1.15);
+      this.addFloatingText(fxX, fxY, `加速 ${label}`, '#059669', 1.15);
     }
 
-    if (this.mode === 'ENDLESS') {
+    if (this.mode === 'ENDLESS' && active) {
       this.waveProgress += 1;
       this.checkWaveClear();
     }
@@ -1422,6 +1462,9 @@ export class SakuraGameEngine {
     audioManager.setFeverMode(true);
     this.wasFever = true;
     this.emitBurst(this.px + this.pw / 2, this.py - 12, '#fde047', 20, 'petal');
+    for (const x of [60, CANVAS_WIDTH - 60]) {
+      this.emitBurst(x, 140, '#f9a8d4', 18, 'petal');
+    }
     this.addFloatingText(CANVAS_WIDTH / 2, 145, '桜吹雪フィーバー！ x2', '#d97706', 1.35);
   }
 
@@ -1472,6 +1515,7 @@ export class SakuraGameEngine {
       lives: this.lives,
       maxLives: this.maxLives,
       combo: this.combo,
+      comboRemaining: this.combo ? (this.comboUntilMs - this.gameTimeMs) / COMBO_WINDOW_MS : 0,
       maxCombo: this.maxCombo,
       feverCharge: isFever
         ? Math.max(0, (this.feverUntilMs - this.gameTimeMs) / feverDuration)
@@ -1480,7 +1524,7 @@ export class SakuraGameEngine {
       feverRemaining: isFever ? Math.ceil((this.feverUntilMs - this.gameTimeMs) / 1000) : 0,
       magnetRemaining: this.isMagnetActive() ? Math.ceil((this.magnetUntilMs - this.gameTimeMs) / 1000) : 0,
       speedRemaining: this.isSpeedActive() ? Math.ceil((this.speedUntilMs - this.gameTimeMs) / 1000) : 0,
-      dashReady: this.gameTimeMs >= this.dashCooldownEnd,
+      dashRemainingMs: Math.max(0, this.dashCooldownEnd - this.gameTimeMs),
       windStrength: this.windCurrent,
       phaseName,
       wave: this.wave,

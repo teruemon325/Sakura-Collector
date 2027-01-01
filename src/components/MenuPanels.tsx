@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Lock, Trophy } from 'lucide-react';
-import { GameMode, getBloomRank, getSkinById, MODE_META, SaveData, SkinId, SKINS } from '../game/types';
+import { COMBO_WINDOW_MS, MAX_EXTRA_SECONDS, GameMode, getBloomRank, getSkinById, MODE_META, SaveData, SkinId, SKINS } from '../game/types';
 import { RobotPreview } from './RobotPreview';
 
 export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
@@ -37,7 +37,7 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
     },
     {
       name: '時の砂時計',
-      effect: mode === 'ENDLESS' ? 'ライフ +1' : '時間 +5秒',
+      effect: '+5秒',
       color: 'text-sky-600',
       icon: (
         <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="#0284c7" strokeWidth="2.2">
@@ -58,7 +58,7 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
     },
     {
       name: '雹 (ひょう)',
-      effect: mode === 'ENDLESS' ? '-3点 / ライフ-1' : '-3点 / コンボ断',
+      effect: mode === 'ENDLESS' ? '-3点・♥-1' : '-3点・コンボ断',
       color: 'text-slate-600',
       icon: (
         <svg viewBox="0 0 24 24" className="w-4 h-4 text-slate-400 fill-current">
@@ -71,16 +71,16 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
   const visibleItems = mode === 'ENDLESS' ? items.filter((it) => it.name !== '時の砂時計') : items;
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       <div className="grid grid-cols-2 gap-1.5">
         {visibleItems.map((item) => (
           <div
             key={item.name}
-            className="flex items-center justify-between bg-stone-50/90 px-2.5 py-1.5 rounded-lg border border-stone-200/70"
+            className="flex flex-wrap items-center justify-between bg-stone-50/90 px-2 py-1.5 rounded-lg border border-stone-200/70"
           >
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="shrink-0">{item.icon}</span>
-              <span className="text-[11px] font-semibold text-stone-700 truncate">{item.name}</span>
+              <span className="text-[11px] font-semibold text-stone-700">{item.name}</span>
             </div>
             <span className={`text-[10px] font-mono font-bold shrink-0 ml-1 ${item.color}`}>
               {item.effect}
@@ -88,9 +88,11 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
           </div>
         ))}
       </div>
-      <div className="text-[11px] text-stone-500 leading-relaxed pt-1 border-t border-stone-100">
-        連続キャッチでゲージが貯まると<strong className="text-pink-600">桜吹雪フィーバー (得点2倍)</strong>！
-        空中でもう一度ジャンプすると<strong className="text-stone-700">2段ジャンプ</strong>、Shift/ボタンで<strong className="text-stone-700">ダッシュ</strong>できます。
+      <div className="text-[11px] text-stone-600 leading-relaxed pt-1 border-t border-stone-100">
+        <strong className="text-pink-700">移動直後や空中でキャッチ</strong>するとゲージがたまり、満タンで桜吹雪フィーバー（得点2倍）！
+        <p className="mt-1">{COMBO_WINDOW_MS / 1000}秒以内に続けると10コンボで1.5倍、20コンボで2倍。フィーバーと合わせて最大4倍！</p>
+        <p className="mt-1">空中キャッチは基本点＋1。雹をギリギリでかわすと＋2点。2段ジャンプとダッシュを使おう。</p>
+        {mode !== 'ENDLESS' && <p className="mt-1">砂時計で延長できるのは合計{MAX_EXTRA_SECONDS}秒まで。</p>}
       </div>
     </div>
   );
@@ -110,7 +112,7 @@ export const SkinCloset: React.FC<SkinClosetProps> = ({ saveData, onSelectSkin }
           累計花びら <strong className="text-pink-600">{saveData.totalPetals}</strong> 枚
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-2 max-h-[210px] overflow-y-auto pr-0.5">
+      <div className="grid grid-cols-2 gap-2 pr-0.5">
         {SKINS.map((skin) => {
           const unlocked = saveData.unlockedSkins.includes(skin.id);
           const selected = saveData.selectedSkin === skin.id;
@@ -168,7 +170,7 @@ export const RankingBoard: React.FC<RankingBoardProps> = ({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold text-stone-600">
           {MODE_META[mode].label} · ベスト5
         </span>
@@ -200,7 +202,7 @@ export const RankingBoard: React.FC<RankingBoardProps> = ({
         <div className="divide-y divide-stone-100 border border-stone-200/80 rounded-xl bg-white overflow-hidden">
           {list.map((entry, idx) => {
             const skin = getSkinById(entry.skin);
-            const rank = getBloomRank(entry.score);
+            const rank = getBloomRank(entry.score, mode);
             return (
               <div
                 key={entry.id}

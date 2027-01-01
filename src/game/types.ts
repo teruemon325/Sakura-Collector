@@ -99,13 +99,14 @@ export interface HudSnapshot {
   lives: number;
   maxLives: number;
   combo: number;
+  comboRemaining: number;
   maxCombo: number;
   feverCharge: number; // 0 to 1
   isFever: boolean;
   feverRemaining: number;
   magnetRemaining: number;
   speedRemaining: number;
-  dashReady: boolean;
+  dashRemainingMs: number;
   windStrength: number; // -1 to 1
   phaseName: '朝' | '夕暮れ' | '夜桜';
   // Endless wave progression
@@ -122,6 +123,13 @@ export const CANVAS_WIDTH = 400;
 export const CANVAS_HEIGHT = 500;
 export const GROUND_HEIGHT = 42;
 export const GAME_DURATION_SECONDS = 60;
+export const FIRST_WAVE_GOAL = 15;
+export const COMBO_WINDOW_MS = 3000;
+export function comboMultiplier(combo: number) {
+  return combo >= 20 ? 2 : combo >= 10 ? 1.5 : 1;
+}
+
+export const MAX_EXTRA_SECONDS = 20;
 export const FEVER_THRESHOLD = 15;
 export const FEVER_DURATION_MS = 8000;
 export const MAGNET_DURATION_MS = 7000;
@@ -234,7 +242,7 @@ export const MODE_META: Record<
   ENDLESS: {
     label: 'エンドレス',
     shortLabel: '進化',
-    summary: 'ウェーブ突破でロボが自動パワーアップ！止まらず続く春一番や氷雨、黄金の桜吹雪を楽しもう。',
+    summary: '移動直後や空中でキャッチして進化！最初の15個でロボが自動パワーアップ。',
     ruleBadge: 'ウェーブ進化・ライフ制',
   },
   STORM: {
@@ -401,7 +409,7 @@ export interface BloomRank {
 }
 
 const BLOOM_TIERS: Array<{
-  minScore: number;
+  minScore: Record<GameMode, number>;
   grade: BloomGrade;
   title: string;
   message: string;
@@ -411,7 +419,7 @@ const BLOOM_TIERS: Array<{
   gradeColor: string;
 }> = [
   {
-    minScore: 0,
+    minScore: { NORMAL: 0, STORM: 0, ENDLESS: 0 },
     grade: 'C',
     title: 'つぼみ見習い',
     message: 'まずは籠の上で連続キャッチを狙ってみよう！',
@@ -421,7 +429,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-rose-400',
   },
   {
-    minScore: 60,
+    minScore: { NORMAL: 90, STORM: 200, ENDLESS: 60 },
     grade: 'B',
     title: '三分咲き',
     message: 'いい調子！桜吹雪フィーバーを繋げよう！',
@@ -431,7 +439,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-pink-500',
   },
   {
-    minScore: 120,
+    minScore: { NORMAL: 250, STORM: 550, ENDLESS: 120 },
     grade: 'A',
     title: '五分咲き',
     message: '春の風を味方につけたね！満開まであと少し！',
@@ -441,7 +449,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-pink-600',
   },
   {
-    minScore: 200,
+    minScore: { NORMAL: 500, STORM: 1100, ENDLESS: 200 },
     grade: 'S',
     title: '満開マスター',
     message: '素晴らしい！見事な満開の桜を咲かせたよ！',
@@ -451,7 +459,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-rose-600',
   },
   {
-    minScore: 300,
+    minScore: { NORMAL: 850, STORM: 1700, ENDLESS: 300 },
     grade: 'S+',
     title: '伝説の夜桜',
     message: '圧巻の腕前！桜の精霊もほほえんでいるよ！',
@@ -462,10 +470,10 @@ const BLOOM_TIERS: Array<{
   },
 ];
 
-export function getBloomRank(score: number): BloomRank {
+export function getBloomRank(score: number, mode: GameMode): BloomRank {
   let idx = 0;
   for (let i = BLOOM_TIERS.length - 1; i >= 0; i--) {
-    if (score >= BLOOM_TIERS[i].minScore) {
+    if (score >= BLOOM_TIERS[i].minScore[mode]) {
       idx = i;
       break;
     }
@@ -481,6 +489,6 @@ export function getBloomRank(score: number): BloomRank {
     stampText: tier.stampText,
     gradeColor: tier.gradeColor,
     nextTitle: next ? next.title : null,
-    pointsToNext: next ? Math.max(1, next.minScore - score) : 0,
+    pointsToNext: next ? Math.max(1, next.minScore[mode] - score) : 0,
   };
 }

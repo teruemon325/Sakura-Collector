@@ -35,6 +35,8 @@ import {
   GameMode,
   GameState,
   getBloomRank,
+  comboMultiplier,
+  FIRST_WAVE_GOAL,
   getSkinById,
   HudSnapshot,
   MODE_META,
@@ -57,18 +59,19 @@ const INITIAL_HUD: HudSnapshot = {
   lives: ENDLESS_MAX_LIVES,
   maxLives: ENDLESS_MAX_LIVES,
   combo: 0,
+  comboRemaining: 0,
   maxCombo: 0,
   feverCharge: 0,
   isFever: false,
   feverRemaining: 0,
   magnetRemaining: 0,
   speedRemaining: 0,
-  dashReady: true,
+  dashRemainingMs: 0,
   windStrength: 0,
   phaseName: '朝',
   wave: 1,
   waveProgress: 0,
-  waveGoal: 30,
+  waveGoal: FIRST_WAVE_GOAL,
   waveEvent: 'NORMAL',
   waveEventLabel: '穏やかな春',
   hasShield: false,
@@ -127,11 +130,13 @@ export default function App() {
     saveDataRef.current = saveData;
   }, [saveData]);
 
-  const [gameState, setGameState] = useState<GameState>('START');
+  const [gameState, renderGameState] = useState<GameState>('START');
   const gameStateRef = useRef<GameState>('START');
-  useEffect(() => {
-    gameStateRef.current = gameState;
-  }, [gameState]);
+  // Blur and visibilitychange can arrive before the next React render.
+  const setGameState = useCallback((next: GameState) => {
+    gameStateRef.current = next;
+    renderGameState(next);
+  }, []);
 
   const [menuTab, setMenuTab] = useState<MenuTab>('GUIDE');
   const [rankingModeView, setRankingModeView] = useState<GameMode>(saveData.selectedMode);
@@ -248,64 +253,92 @@ export default function App() {
       engine.stop();
       audioManager.stopBGM();
     };
-  }, [clearCountdownTimers, clearWaveBanner]);
+  }, [clearCountdownTimers, clearWaveBanner, setGameState]);
 
   // Keep engine skin synced when changed in wardrobe
   useEffect(() => {
     engineRef.current?.setSkin(saveData.selectedSkin);
   }, [saveData.selectedSkin]);
 
+  const startCountdown = useCallback((resume: boolean) => {
+    clearCountdownTimers();
+    setGameState('COUNTDOWN');
+    const interval = resume ? 1000 : 550;
+    const tick = (value: 3 | 2 | 1) => {
+      setCountdownDisplay(value);
+      audioManager.playCountdownTick(value);
+    };
+    tick(3);
+    countdownTimersRef.current = [
+      window.setTimeout(() => tick(2), interval),
+      window.setTimeout(() => tick(1), interval * 2),
+      window.setTimeout(() => {
+        setCountdownDisplay('START');
+        audioManager.playStart();
+        audioManager.resumeBGM();
+        // beginPlay releases pause without resetting the prepared round.
+        engineRef.current?.beginPlay();
+        setGameState('PLAYING');
+      }, interval * 3),
+      window.setTimeout(() => setCountdownDisplay(null), interval * 3 + 550),
+    ];
+  }, [clearCountdownTimers, setGameState]);
+
+  const pause = useCallback(() => {
+    if (gameStateRef.current !== 'PLAYING' && gameStateRef.current !== 'COUNTDOWN') return;
+    clearCountdownTimers();
+    setCountdownDisplay(null);
+    clearWaveBanner();
+    engineRef.current?.setPaused(true);
+    audioManager.pauseBGM();
+    setGameState('PAUSED');
+  }, [clearCountdownTimers, clearWaveBanner, setGameState]);
+
   const togglePause = useCallback(() => {
-    if (gameStateRef.current === 'PLAYING') {
-      engineRef.current?.setPaused(true);
-      audioManager.pauseBGM();
-      setGameState('PAUSED');
-    } else if (gameStateRef.current === 'PAUSED') {
-      engineRef.current?.setPaused(false);
-      audioManager.resumeBGM();
-      setGameState('PLAYING');
+    if (gameStateRef.current === 'PAUSED') {
+      if (!document.hidden) startCountdown(true);
+    } else {
+      pause();
     }
-  }, []);
+  }, [pause, startCountdown]);
 
   // Keyboard controls
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+        if (!e.repeat) togglePause();
+        return;
+      }
+      if (gameStateRef.current !== 'PLAYING' && gameStateRef.current !== 'COUNTDOWN') return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
         e.preventDefault();
       }
-      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
-        if (gameStateRef.current === 'PLAYING' || gameStateRef.current === 'PAUSED') {
-          e.preventDefault();
-          togglePause();
-        }
-        return;
-      }
-      engineRef.current?.setKey(e.key, true);
+      if (!e.repeat) engineRef.current?.setKey(e.key, true);
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
       engineRef.current?.setKey(e.key, false);
     };
-
-    const handleBlur = () => {
-      engineRef.current?.clearInputs();
+    const handleVisibility = () => {
+      if (document.hidden) pause();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
+    window.addEventListener('blur', pause);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('blur', pause);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [togglePause]);
+  }, [pause, togglePause]);
 
   const startGame = useCallback(
     (overrideMode?: GameMode) => {
       const modeToPlay = overrideMode ?? saveDataRef.current.selectedMode;
       const skinToUse = saveDataRef.current.selectedSkin;
-      clearCountdownTimers();
       clearWaveBanner();
       setLastResult(null);
       setSlideKnobPct(50);
@@ -315,35 +348,9 @@ export default function App() {
       audioManager.setFeverMode(false);
 
       engineRef.current?.prepare(modeToPlay, skinToUse);
-      setGameState('COUNTDOWN');
-      setCountdownDisplay(3);
-      audioManager.playCountdownTick(3);
-
-      const t2 = window.setTimeout(() => {
-        setCountdownDisplay(2);
-        audioManager.playCountdownTick(2);
-      }, 550);
-
-      const t1 = window.setTimeout(() => {
-        setCountdownDisplay(1);
-        audioManager.playCountdownTick(1);
-      }, 1100);
-
-      const tGo = window.setTimeout(() => {
-        setCountdownDisplay('START');
-        audioManager.playStart();
-        audioManager.resumeBGM();
-        engineRef.current?.beginPlay();
-        setGameState('PLAYING');
-      }, 1650);
-
-      const tClear = window.setTimeout(() => {
-        setCountdownDisplay(null);
-      }, 2200);
-
-      countdownTimersRef.current = [t2, t1, tGo, tClear];
+      startCountdown(false);
     },
-    [clearCountdownTimers, clearWaveBanner]
+    [clearWaveBanner, startCountdown]
   );
 
   const returnToTitle = () => {
@@ -418,6 +425,9 @@ export default function App() {
     engineRef.current?.setSlideTarget(null);
   };
 
+  const dashLabel = hud.dashRemainingMs > 0
+    ? `あと${(Math.ceil(hud.dashRemainingMs / 100) / 10).toFixed(1)}秒`
+    : 'ダッシュ';
   const currentMode = saveData.selectedMode;
   const currentSkin = getSkinById(saveData.selectedSkin);
   const currentModeBest = saveData.highScores[currentMode] ?? 0;
@@ -465,7 +475,7 @@ export default function App() {
           </header>
 
           {/* Canvas Frame */}
-          <div className="relative w-full aspect-[4/5] bg-white/90 p-1.5 rounded-[22px] shadow-[0_18px_45px_-18px_rgba(190,24,93,0.28)] ring-1 ring-pink-200/70 overflow-hidden touch-none">
+          <div className={`relative w-full aspect-[4/5] ${gameState === 'START' ? 'min-h-[min(550px,calc(100dvh-132px))]' : ''} bg-white/90 p-1.5 rounded-[22px] shadow-[0_18px_45px_-18px_rgba(190,24,93,0.28)] ring-1 ring-pink-200/70 overflow-hidden`}>
             <canvas
               ref={canvasRef}
               width={CANVAS_WIDTH}
@@ -474,8 +484,12 @@ export default function App() {
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
               onPointerCancel={handleCanvasPointerUp}
-              className="w-full h-full rounded-[16px] block"
+              className="w-full h-full rounded-[16px] block touch-none"
             />
+
+            {hud.isFever && gameState === 'PLAYING' && (
+              <div aria-hidden="true" className="absolute inset-1 pointer-events-none rounded-[18px] ring-2 ring-amber-300 shadow-[inset_0_0_22px_#fbbf2466] motion-safe:animate-pulse" />
+            )}
 
             {/* IN-GAME HUD (Crisp, non-overlapping, mobile-safe) */}
             {(gameState === 'COUNTDOWN' || gameState === 'PLAYING' || gameState === 'PAUSED') && (
@@ -498,8 +512,11 @@ export default function App() {
                           {hud.score}
                         </span>
                         {hud.combo >= 2 && (
-                          <span className="text-[10px] font-mono font-bold text-pink-600 leading-none tabular-nums">
-                            {hud.combo}コンボ
+                          <span className="text-[10px] font-bold text-pink-700 leading-none tabular-nums whitespace-nowrap">
+                            {hud.combo}コンボ {hud.combo >= 10 && `×${comboMultiplier(hud.combo)}`}
+                            <span className="block mt-0.5 h-0.5 rounded-full bg-pink-100">
+                              <span className="block h-full bg-pink-500 rounded-full origin-left" style={{ transform: `scaleX(${hud.comboRemaining})` }} />
+                            </span>
                           </span>
                         )}
                       </div>
@@ -559,7 +576,7 @@ export default function App() {
                   <div className="flex-1 max-w-[155px] bg-white/90 px-2 py-1 rounded-lg border border-pink-100/90">
                     <div className="flex items-center justify-between text-[9px] font-bold mb-0.5">
                       <span className={hud.isFever ? 'text-amber-600' : 'text-stone-500'}>
-                        {hud.isFever ? `桜吹雪 x2 (${hud.feverRemaining}s)` : '桜吹雪ゲージ'}
+                        {hud.isFever ? `桜吹雪 ×2 (${hud.feverRemaining}s)` : '桜吹雪ゲージ'}
                       </span>
                       <Flame
                         size={10}
@@ -592,7 +609,7 @@ export default function App() {
                                   : 'text-stone-500'
                           }`}
                         >
-                          {hud.waveEvent === 'NORMAL' ? '次の加護' : hud.waveEventLabel}
+                          {hud.waveEvent === 'NORMAL' ? '移動・空中キャッチ' : hud.waveEventLabel}
                         </span>
                         <span className="font-mono text-stone-600 tabular-nums shrink-0">
                           {hud.waveProgress}/{hud.waveGoal}
@@ -692,7 +709,7 @@ export default function App() {
                         </span>
                       </div>
                       <span className="mt-2 px-3 py-0.5 rounded-full bg-white/85 text-[11px] font-bold text-stone-600 shadow-xs">
-                        かごの上でキャッチ！
+                        左右に動いてかごでキャッチ！
                       </span>
                     </div>
                   )}
@@ -710,9 +727,9 @@ export default function App() {
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.18 }}
-                  className="absolute inset-0 bg-white/76 backdrop-blur-md z-20 p-3.5 flex flex-col justify-between overflow-y-auto"
+                  className="absolute inset-0 bg-white/76 backdrop-blur-md z-20 flex flex-col"
                 >
-                  <div className="space-y-3">
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y space-y-2 p-2.5 sm:p-3.5">
                     {/* Equipped Robot & Mode Selector */}
                     <div className="flex items-center justify-between gap-2 bg-white/95 p-2.5 rounded-xl border border-pink-100">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -762,10 +779,10 @@ export default function App() {
 
                     {/* Tabs: Guide / Skins / Ranking */}
                     <div>
-                      <div className="flex items-center gap-4 border-b border-stone-200/80 mb-2.5 px-1">
+                      <div className="flex items-center justify-between gap-1 border-b border-stone-200/80 mb-2.5 px-1">
                         {(
                           [
-                            { id: 'GUIDE', label: 'アイテム・遊び方' },
+                            { id: 'GUIDE', label: '遊び方' },
                             { id: 'SKINS', label: `きせかえ (${saveData.unlockedSkins.length}/6)` },
                             { id: 'RANKING', label: 'ランキング' },
                           ] as { id: MenuTab; label: string }[]
@@ -801,11 +818,11 @@ export default function App() {
                   </div>
 
                   {/* Primary CTA */}
-                  <div className="pt-3">
+                  <div className="shrink-0 px-3 py-2 bg-white/95 border-t border-pink-100">
                     <button
                       type="button"
                       onClick={() => startGame()}
-                      className="w-full py-3 bg-stone-900 hover:bg-pink-600 text-white rounded-xl font-bold text-xs tracking-wider transition-colors shadow-md active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full min-h-11 bg-stone-900 hover:bg-pink-600 text-white rounded-xl font-bold text-xs tracking-wider transition-colors shadow-md active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Play size={15} className="fill-current" />
                       {MODE_META[currentMode].label}でスタート
@@ -904,7 +921,7 @@ export default function App() {
 
               {/* GAME OVER SUMMARY OVERLAY */}
               {gameState === 'GAMEOVER' && lastResult && (() => {
-                const rank = getBloomRank(lastResult.score);
+                const rank = getBloomRank(lastResult.score, currentMode);
                 return (
                   <motion.div
                     key="gameover-overlay"
@@ -912,12 +929,12 @@ export default function App() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.2 }}
-                    className="absolute inset-0 bg-white/92 backdrop-blur-md z-30 p-4 flex flex-col items-center justify-center overflow-y-auto"
+                    className="absolute inset-0 bg-white/92 backdrop-blur-md z-30 p-3 flex flex-col items-center overflow-y-auto touch-pan-y overscroll-contain"
                   >
                     <motion.div
                       initial={{ scale: 0.92, y: 12 }}
                       animate={{ scale: 1, y: 0 }}
-                      className="w-full max-w-[300px] text-center"
+                      className="w-full max-w-[300px] text-center my-auto shrink-0"
                     >
                       {/* Header + Japanese Hanko Bloom Rank Stamp */}
                       <div className="flex items-center justify-between gap-3 mb-3 px-1">
@@ -1097,13 +1114,13 @@ export default function App() {
                       aria-label="ダッシュ"
                       onPointerDown={() => engineRef.current?.triggerDash()}
                       className={`h-14 rounded-xl shadow-sm border flex flex-col items-center justify-center active:scale-95 transition-all touch-none cursor-pointer ${
-                        hud.dashReady
+                        hud.dashRemainingMs === 0
                           ? 'bg-amber-50 border-amber-200 text-amber-700'
                           : 'bg-stone-100 border-stone-200 text-stone-400'
                       }`}
                     >
                       <Zap size={16} />
-                      <span className="text-[10px] font-bold mt-0.5">ダッシュ</span>
+                      <span className="text-[10px] font-bold mt-0.5">{dashLabel}</span>
                     </button>
                     <button
                       type="button"
@@ -1137,15 +1154,16 @@ export default function App() {
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
+                        aria-label="ダッシュ"
                         onPointerDown={() => engineRef.current?.triggerDash()}
                         className={`h-11 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-none cursor-pointer ${
-                          hud.dashReady
+                          hud.dashRemainingMs === 0
                             ? 'bg-amber-50 border-amber-200 text-amber-700'
                             : 'bg-stone-100 border-stone-200 text-stone-400'
                         }`}
                       >
                         <Zap size={14} />
-                        ダッシュ
+                        {dashLabel}
                       </button>
                       <button
                         type="button"
