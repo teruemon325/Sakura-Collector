@@ -17,7 +17,6 @@ import {
   Play,
   RotateCcw,
   Shield,
-  Sparkles,
   Star,
   Swords,
   Volume2,
@@ -34,20 +33,19 @@ import {
   GAME_DURATION_SECONDS,
   GameMode,
   GameState,
-  getBloomRank,
   comboMultiplier,
   FIRST_WAVE_GOAL,
-  getSkinById,
   HudSnapshot,
   MODE_META,
   SaveData,
   SkinId,
   UpgradeChoice,
 } from './game/types';
-import { loadSaveData, persistSaveData, recordGameResult } from './game/storage';
+import { bankPetals, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
 import { audioManager } from './game/audio';
 import { SakuraGameEngine } from './game/engine';
-import { RobotPreview } from './components/RobotPreview';
+import { GameControls } from './components/GameControls';
+import { LastResultInfo, ResultScreen } from './components/ResultScreen';
 import { Blossom, TitleScreen } from './components/TitleScreen';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -97,17 +95,6 @@ function renderUpgradeIcon(id: EndlessUpgradeId) {
   }
 }
 
-interface LastResultInfo {
-  score: number;
-  petalsCollected: number;
-  maxCombo: number;
-  durationSec: number;
-  waveReached?: number;
-  isNewRecord: boolean;
-  newlyUnlockedSkins: SkinId[];
-  rankPosition: number | null;
-}
-
 interface WaveBannerInfo {
   id: number;
   wave: number;
@@ -120,7 +107,7 @@ interface WaveBannerInfo {
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<SakuraGameEngine | null>(null);
-  const slidePadRef = useRef<HTMLDivElement>(null);
+  const heldMoves = useRef(new Set<string>());
 
   const [saveData, setSaveData] = useState<SaveData>(() => loadSaveData());
   const saveDataRef = useRef(saveData);
@@ -170,11 +157,29 @@ export default function App() {
     });
   }, []);
 
+  /** Send the petals of an unfinished round to the tree. Safe to call at any time. */
+  const bankRound = useCallback(() => {
+    const petals = engineRef.current?.takeUnbankedPetals() ?? 0;
+    if (!petals) return;
+    const next = bankPetals(saveDataRef.current, petals);
+    saveDataRef.current = next;
+    setSaveData(next);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', bankRound);
+    return () => window.removeEventListener('pagehide', bankRound);
+  }, [bankRound]);
+
   // Initialize game engine & animation loop
   useEffect(() => {
     const engine = new SakuraGameEngine({
       onHudUpdate: (snapshot) => {
         setHud(snapshot);
+      },
+      onFeedback: (kind) => {
+        if (!saveDataRef.current.vibration) return;
+        navigator.vibrate?.(kind === 'hit' ? 60 : kind === 'fever' ? [20, 40, 20] : 12);
       },
       onWaveClear: (info) => {
         if (waveBannerTimerRef.current !== null) {
@@ -193,7 +198,7 @@ export default function App() {
           {
             mode: currentSave.selectedMode,
             score: res.score,
-            petalsCollected: res.petalsCollected,
+            petalsCollected: engine.takeUnbankedPetals(),
             maxCombo: res.maxCombo,
             skin: currentSave.selectedSkin,
             durationSec: res.durationSec,
@@ -204,6 +209,7 @@ export default function App() {
         setSaveData(nextSave);
         setLastResult({
           ...res,
+          petalsBefore: nextSave.totalPetals - res.petalsCollected,
           isNewRecord,
           newlyUnlockedSkins,
           rankPosition,
@@ -274,6 +280,8 @@ export default function App() {
         audioManager.resumeBGM();
         // beginPlay releases pause without resetting the prepared round.
         engineRef.current?.beginPlay();
+        // A direction held through the pause keeps working without a second press.
+        heldMoves.current.forEach((key) => engineRef.current?.setKey(key, true));
         setGameState('PLAYING');
       }, interval * 3),
       window.setTimeout(() => setCountdownDisplay(null), interval * 3 + 550),
@@ -300,7 +308,10 @@ export default function App() {
 
   // Keyboard controls
   useEffect(() => {
+    const isMove = (key: string) => ['arrowleft', 'arrowright', 'a', 'd'].includes(key.toLowerCase());
+    const moveKey = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isMove(e.key)) heldMoves.current.add(moveKey(e.key));
       if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
         if (!e.repeat) togglePause();
         return;
@@ -313,6 +324,7 @@ export default function App() {
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      heldMoves.current.delete(moveKey(e.key));
       engineRef.current?.setKey(e.key, false);
     };
     const handleVisibility = () => {
@@ -321,12 +333,17 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', pause);
+    // Releases outside the window are never reported, so forget held keys.
+    const handleBlur = () => {
+      heldMoves.current.clear();
+      pause();
+    };
+    window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', pause);
+      window.removeEventListener('blur', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [pause, togglePause]);
@@ -335,6 +352,7 @@ export default function App() {
     (overrideMode?: GameMode) => {
       const modeToPlay = overrideMode ?? saveDataRef.current.selectedMode;
       const skinToUse = saveDataRef.current.selectedSkin;
+      bankRound();
       clearWaveBanner();
       setLastResult(null);
       setSlideKnobPct(50);
@@ -346,10 +364,11 @@ export default function App() {
       engineRef.current?.prepare(modeToPlay, skinToUse);
       startCountdown(false);
     },
-    [clearWaveBanner, startCountdown]
+    [bankRound, clearWaveBanner, startCountdown]
   );
 
   const returnToTitle = () => {
+    bankRound();
     clearCountdownTimers();
     clearWaveBanner();
     setCountdownDisplay(null);
@@ -380,6 +399,8 @@ export default function App() {
     updateSave((prev) => ({ ...prev, controlMode }));
   };
 
+  const toggleVibration = () => updateSave((prev) => ({ ...prev, vibration: !prev.vibration }));
+
   // Pointer slide helper (works on both canvas direct drag and dedicated slide bar)
   const updateSlideFromClientX = (clientX: number, rect: DOMRect) => {
     const norm = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
@@ -405,24 +426,6 @@ export default function App() {
     engineRef.current?.setSlideTarget(null);
   };
 
-  const handleSlidePadDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (gameState !== 'PLAYING') return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    updateSlideFromClientX(e.clientX, e.currentTarget.getBoundingClientRect());
-  };
-
-  const handleSlidePadMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (gameState !== 'PLAYING' || e.buttons === 0) return;
-    updateSlideFromClientX(e.clientX, e.currentTarget.getBoundingClientRect());
-  };
-
-  const handleSlidePadUp = () => {
-    engineRef.current?.setSlideTarget(null);
-  };
-
-  const dashLabel = hud.dashRemainingMs > 0
-    ? `あと${(Math.ceil(hud.dashRemainingMs / 100) / 10).toFixed(1)}秒`
-    : 'ダッシュ';
   const currentMode = saveData.selectedMode;
   const currentModeBest = saveData.highScores[currentMode] ?? 0;
 
@@ -433,6 +436,7 @@ export default function App() {
       onControls={handleSelectControlMode}
       onSkin={handleSelectSkin}
       onMute={toggleMute}
+      onVibration={toggleVibration}
       onStart={() => startGame()}
     />;
   }
@@ -507,11 +511,10 @@ export default function App() {
                           {hud.score}
                         </span>
                         {hud.combo >= 2 && (
-                          <span className="text-[10px] font-bold text-pink-700 leading-none tabular-nums whitespace-nowrap">
-                            {hud.combo}コンボ {hud.combo >= 10 && `×${comboMultiplier(hud.combo)}`}
-                            <span className="block mt-0.5 h-0.5 rounded-full bg-pink-100">
-                              <span className="block h-full bg-pink-500 rounded-full origin-left" style={{ transform: `scaleX(${hud.comboRemaining})` }} />
-                            </span>
+                          <span className="combo" data-level={hud.combo >= 20 ? 2 : hud.combo >= 10 ? 1 : 0}>
+                            <b key={hud.combo}>{hud.combo}</b>コンボ
+                            {hud.combo >= 10 && <em>×{comboMultiplier(hud.combo)}</em>}
+                            <i style={{ transform: `scaleX(${hud.comboRemaining})` }} />
                           </span>
                         )}
                       </div>
@@ -768,10 +771,14 @@ export default function App() {
                     className="pause-panel bg-white rounded-2xl p-5 w-full max-w-[256px] text-center shadow-xl border border-pink-100"
                   >
                     <h2 className="text-base font-bold text-stone-800 mb-1">一時停止</h2>
-                    <p className="text-[11px] text-stone-500 mb-4 tabular-nums">
+                    <p className="text-[11px] text-stone-500 mb-1 tabular-nums">
                       {MODE_META[currentMode].label}
                       {currentMode === 'ENDLESS' ? ` · Wave ${hud.wave}` : ''} · 現在 {hud.score}pt
                     </p>
+                    <div className="control-options" role="group" aria-label="操作スタイル">
+                      <button type="button" aria-pressed={saveData.controlMode === 'BUTTONS'} onClick={() => handleSelectControlMode('BUTTONS')}><Gamepad2 size={15} />ボタン</button>
+                      <button type="button" aria-pressed={saveData.controlMode === 'SLIDE'} onClick={() => handleSelectControlMode('SLIDE')}><Hand size={15} />スライド</button>
+                    </div>
                     <div className="flex flex-col gap-2">
                       <button
                         type="button"
@@ -802,298 +809,31 @@ export default function App() {
                 </motion.div>
               )}
 
-              {/* GAME OVER SUMMARY OVERLAY */}
-              {gameState === 'GAMEOVER' && lastResult && (() => {
-                const rank = getBloomRank(lastResult.score, currentMode);
-                return (
-                  <motion.div
-                    key="gameover-overlay"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="results absolute inset-0 backdrop-blur-md z-30 p-3 flex flex-col items-center overflow-y-auto touch-pan-y overscroll-contain"
-                  >
-                    <motion.div
-                      initial={{ scale: 0.92, y: 12 }}
-                      animate={{ scale: 1, y: 0 }}
-                      className="text-center my-auto shrink-0"
-                    >
-                      <div className="result-mascot">
-                        <Sparkles size={20} />
-                        <RobotPreview skin={getSkinById(saveData.selectedSkin)} size={78} />
-                        <Sparkles size={20} />
-                      </div>
-                      {/* Header + Japanese Hanko Bloom Rank Stamp */}
-                      <div className="flex items-center justify-between gap-3 mb-3 px-1">
-                        <div className="text-left">
-                          <h2 className="flex gap-1 items-center text-xl font-bold text-pink-600 leading-tight">
-                            <Blossom /> リザルト
-                          </h2>
-                          <div className="text-[11px] text-stone-500 mt-0.5">
-                            {MODE_META[currentMode].label}
-                            {lastResult.isNewRecord && (
-                              <>
-                                <span className="mx-1" aria-hidden="true">·</span>
-                                <span className="text-pink-600 font-bold">新記録！</span>
-                              </>
-                            )}
-                            {!lastResult.isNewRecord && lastResult.rankPosition && (
-                              <>
-                                <span className="mx-1" aria-hidden="true">·</span>
-                                <span className="text-amber-600 font-bold">自己 {lastResult.rankPosition}位</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Animated Hanko Stamp Seal */}
-                        <motion.div
-                          initial={{ scale: 1.75, rotate: -18, opacity: 0 }}
-                          animate={{ scale: 1, rotate: -6, opacity: 1 }}
-                          transition={{ delay: 0.2, type: 'spring', stiffness: 320, damping: 18 }}
-                          className={`shrink-0 px-3 py-1.5 rounded-2xl border-2 ${rank.stampBorder} ${rank.stampBg} shadow-sm flex flex-col items-center justify-center`}
-                        >
-                          <span className={`text-[9px] font-bold tracking-wider leading-none ${rank.stampText} opacity-80`}>
-                            開花ランク
-                          </span>
-                          <span className={`text-2xl font-serif font-bold leading-none my-0.5 ${rank.stampText}`}>
-                            {rank.grade}
-                          </span>
-                          <span className={`text-[10px] font-bold leading-none whitespace-nowrap ${rank.stampText}`}>
-                            {rank.title}
-                          </span>
-                        </motion.div>
-                      </div>
-
-                      {/* Score & Best Grid */}
-                      <div className="grid grid-cols-2 gap-2.5 mb-2.5">
-                        <div className="bg-pink-50/80 rounded-xl p-2.5 border border-pink-100">
-                          <div className="text-[10px] font-semibold text-pink-500 mb-0.5">今回のスコア</div>
-                          <div className="text-2xl font-mono font-bold text-stone-800 leading-none tabular-nums">
-                            {lastResult.score}
-                          </div>
-                        </div>
-                        <div className="bg-stone-50 rounded-xl p-2.5 border border-stone-200/80">
-                          <div className="text-[10px] font-semibold text-stone-400 mb-0.5">ベストスコア</div>
-                          <div className="text-2xl font-mono font-bold text-pink-600 leading-none tabular-nums">
-                            {currentModeBest}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Sub-stats row */}
-                      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-stone-500 mb-2.5 tabular-nums">
-                        {currentMode === 'ENDLESS' && lastResult.waveReached && (
-                          <>
-                            <span className="font-bold text-pink-600">
-                              Wave {lastResult.waveReached} 到達
-                            </span>
-                            <span aria-hidden="true">·</span>
-                          </>
-                        )}
-                        <span>最大 {lastResult.maxCombo}コンボ</span>
-                        <span aria-hidden="true">·</span>
-                        <span>花びら +{lastResult.petalsCollected}枚</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{lastResult.durationSec}秒</span>
-                      </div>
-
-                      {/* Newly Unlocked Skin Celebration */}
-                      {lastResult.newlyUnlockedSkins.length > 0 && (
-                        <div className="mb-2.5 bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 text-left flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <RobotPreview
-                              skin={getSkinById(lastResult.newlyUnlockedSkins[0])}
-                              size={36}
-                            />
-                            <div className="min-w-0">
-                              <div className="text-[10px] font-bold text-amber-700 flex items-center gap-1">
-                                <Sparkles size={11} />
-                                新スキン解放！
-                              </div>
-                              <div className="text-xs font-bold text-stone-800 truncate">
-                                {getSkinById(lastResult.newlyUnlockedSkins[0]).name}
-                              </div>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectSkin(lastResult.newlyUnlockedSkins[0])}
-                            className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            {saveData.selectedSkin === lastResult.newlyUnlockedSkins[0]
-                              ? '装備中'
-                              : '着替える'}
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Encouraging Message & Next Rank Progress */}
-                      <div className="mb-3.5 space-y-0.5">
-                        <p className="text-xs text-pink-600 font-semibold">
-                          {rank.message}
-                        </p>
-                        <p className="text-[10px] text-stone-500 tabular-nums">
-                          {rank.nextTitle
-                            ? `次の「${rank.nextTitle}」まで あと ${rank.pointsToNext}pt`
-                            : '最高ランク「伝説の夜桜」に到達しました！'}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-col gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startGame()}
-                          className="w-full py-2.5 bg-pink-600 hover:bg-pink-700 text-white rounded-xl font-bold text-xs tracking-wider transition-colors shadow-sm active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <RotateCcw size={15} />
-                          もう一度遊ぶ
-                        </button>
-                        <button
-                          type="button"
-                          onClick={returnToTitle}
-                          className="w-full py-2 text-stone-500 hover:text-stone-800 text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          タイトルに戻る
-                        </button>
-                      </div>
-                    </motion.div>
-                  </motion.div>
-                );
-              })()}
+              {gameState === 'GAMEOVER' && lastResult && (
+                <ResultScreen
+                  key="gameover-overlay"
+                  result={lastResult}
+                  mode={currentMode}
+                  best={currentModeBest}
+                  selectedSkin={saveData.selectedSkin}
+                  onSkin={handleSelectSkin}
+                  onRetry={() => startGame()}
+                  onTitle={returnToTitle}
+                />
+              )}
             </AnimatePresence>
           </div>
 
-          {/* MOBILE & TOUCH CONTROLS (Visible during COUNTDOWN & PLAYING so thumbs are ready!) */}
-          <div className="game-controls w-full mt-2.5 space-y-2">
-            {(gameState === 'COUNTDOWN' || gameState === 'PLAYING') && (
-              <>
-                {saveData.controlMode === 'BUTTONS' ? (
-                  <div className="grid grid-cols-4 gap-2">
-                    <button
-                      type="button"
-                      aria-label="左へ移動"
-                      onPointerDown={() => engineRef.current?.setKey('left-btn', true)}
-                      onPointerUp={() => engineRef.current?.setKey('left-btn', false)}
-                      onPointerLeave={() => engineRef.current?.setKey('left-btn', false)}
-                      onPointerCancel={() => engineRef.current?.setKey('left-btn', false)}
-                      className="h-14 bg-white rounded-xl shadow-sm border border-pink-100 flex items-center justify-center active:scale-95 active:bg-pink-50 transition-transform touch-none cursor-pointer"
-                    >
-                      <div className="w-0 h-0 border-y-[9px] border-y-transparent border-r-[14px] border-r-stone-700" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="右へ移動"
-                      onPointerDown={() => engineRef.current?.setKey('right-btn', true)}
-                      onPointerUp={() => engineRef.current?.setKey('right-btn', false)}
-                      onPointerLeave={() => engineRef.current?.setKey('right-btn', false)}
-                      onPointerCancel={() => engineRef.current?.setKey('right-btn', false)}
-                      className="h-14 bg-white rounded-xl shadow-sm border border-pink-100 flex items-center justify-center active:scale-95 active:bg-pink-50 transition-transform touch-none cursor-pointer"
-                    >
-                      <div className="w-0 h-0 border-y-[9px] border-y-transparent border-l-[14px] border-l-stone-700" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="ダッシュ"
-                      onPointerDown={() => engineRef.current?.triggerDash()}
-                      className={`h-14 rounded-xl shadow-sm border flex flex-col items-center justify-center active:scale-95 transition-all touch-none cursor-pointer ${
-                        hud.dashRemainingMs === 0
-                          ? 'bg-amber-50 border-amber-200 text-amber-700'
-                          : 'bg-stone-100 border-stone-200 text-stone-400'
-                      }`}
-                    >
-                      <Zap size={16} />
-                      <span className="text-[10px] font-bold mt-0.5">{dashLabel}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="ジャンプ"
-                      onPointerDown={() => engineRef.current?.triggerJump()}
-                      className="jump h-14 bg-pink-500 active:bg-pink-600 text-white rounded-xl shadow-sm flex flex-col items-center justify-center active:scale-95 transition-transform touch-none cursor-pointer"
-                    >
-                      <div className="w-0 h-0 border-x-[8px] border-x-transparent border-b-[11px] border-b-white mb-0.5" />
-                      <span className="text-[10px] font-bold">ジャンプ</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {/* Thumb Slide Trackpad */}
-                    <div
-                      ref={slidePadRef}
-                      onPointerDown={handleSlidePadDown}
-                      onPointerMove={handleSlidePadMove}
-                      onPointerUp={handleSlidePadUp}
-                      onPointerCancel={handleSlidePadUp}
-                      className="relative h-12 w-full bg-white rounded-xl border border-pink-200 shadow-xs flex items-center justify-center touch-none cursor-ew-resize overflow-hidden"
-                    >
-                      <span className="text-[11px] text-stone-400 font-medium pointer-events-none">
-                        ← 左右にスライドして移動（画面なぞりもOK） →
-                      </span>
-                      <div
-                        className="absolute top-1.5 bottom-1.5 w-10 -ml-5 bg-pink-500/20 border border-pink-400 rounded-lg pointer-events-none"
-                        style={{ left: `${slideKnobPct}%` }}
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        aria-label="ダッシュ"
-                        onPointerDown={() => engineRef.current?.triggerDash()}
-                        className={`h-11 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all touch-none cursor-pointer ${
-                          hud.dashRemainingMs === 0
-                            ? 'bg-amber-50 border-amber-200 text-amber-700'
-                            : 'bg-stone-100 border-stone-200 text-stone-400'
-                        }`}
-                      >
-                        <Zap size={14} />
-                        {dashLabel}
-                      </button>
-                      <button
-                        type="button"
-                        onPointerDown={() => engineRef.current?.triggerJump()}
-                        className="jump h-11 bg-pink-500 active:bg-pink-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-transform touch-none cursor-pointer"
-                      >
-                        2段ジャンプ
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Control Mode Switcher (Compact, accessible before & during play) */}
-            <div className="control-strip flex items-center justify-between text-[11px]">
-              <span className="hidden sm:inline">← → 移動　Space ジャンプ　Shift ダッシュ</span>
-              <span className="sm:hidden">操作スタイル</span>
-              <div className="inline-flex items-center gap-0.5 p-0.5 bg-stone-200/70 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => handleSelectControlMode('BUTTONS')}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-                    saveData.controlMode === 'BUTTONS'
-                      ? 'bg-white text-stone-800 shadow-2xs'
-                      : 'text-stone-500 hover:text-stone-800'
-                  }`}
-                >
-                  <Gamepad2 size={11} />
-                  ボタン
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectControlMode('SLIDE')}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-                    saveData.controlMode === 'SLIDE'
-                      ? 'bg-white text-stone-800 shadow-2xs'
-                      : 'text-stone-500 hover:text-stone-800'
-                  }`}
-                >
-                  <Hand size={11} />
-                  スライド
-                </button>
-              </div>
-            </div>
-          </div>
+          {(gameState === 'COUNTDOWN' || gameState === 'PLAYING') && (
+            <GameControls
+              mode={saveData.controlMode}
+              engine={engineRef}
+              dashRemainingMs={hud.dashRemainingMs}
+              slidePct={slideKnobPct}
+              onSlide={updateSlideFromClientX}
+              onSlideEnd={() => engineRef.current?.setSlideTarget(null)}
+            />
+          )}
         </div>
       </div>
     </main>

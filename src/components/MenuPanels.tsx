@@ -89,9 +89,10 @@ export const ItemGuideList: React.FC<{ mode: GameMode }> = ({ mode }) => {
         ))}
       </div>
       <div className="text-[11px] text-stone-600 leading-relaxed pt-1 border-t border-stone-100">
-        <strong className="text-pink-700">移動直後や空中でキャッチ</strong>するとゲージがたまり、満タンで桜吹雪フィーバー（得点2倍）！
+        <strong className="text-pink-700">動きながらキャッチ</strong>するとゲージがたまり、満タンで桜吹雪フィーバー（得点2倍）！
         <p className="mt-1">{COMBO_WINDOW_MS / 1000}秒以内に続けると10コンボで1.5倍、20コンボで2倍。フィーバーと合わせて最大4倍！</p>
-        <p className="mt-1">空中キャッチは基本点＋1。雹をギリギリでかわすと＋2点。2段ジャンプとダッシュを使おう。</p>
+        <p className="mt-1">1回のジャンプで続けて取ると、2枚目から1枚ごとに＋1点（最大＋3）！ 連打はコンボがたまらないので、着地してひと呼吸おいてからジャンプしよう。</p>
+        <p className="mt-1">雹をギリギリでかわすと＋2点。{mode === 'ENDLESS' && 'ウェーブを突破するとハートが1つ回復。'}</p>
         {mode !== 'ENDLESS' && <p className="mt-1">砂時計で延長できるのは合計{MAX_EXTRA_SECONDS}秒まで。</p>}
       </div>
     </div>

@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen, Check, Crown, Gamepad2, Hand, Infinity as InfinityIcon, Play,
-  Shirt, Trophy, Volume2, VolumeX, Wind, X,
+  Shirt, Smartphone, TreeDeciduous, Trophy, Volume2, VolumeX, Wind, X,
 } from 'lucide-react';
 import { ControlMode, GameMode, MODE_META, SaveData, SkinId, SKINS } from '../game/types';
 import { ItemGuideList, RankingBoard, SkinCloset } from './MenuPanels';
 import { RobotPreview } from './RobotPreview';
+import { TreePanel } from './SakuraTree';
 import garden from '../assets/images/garden.webp';
 import portrait from '../assets/images/garden-tall.webp';
 import logo from '../assets/images/title.webp';
@@ -18,6 +19,7 @@ const modes = [
 ] as const;
 
 const panels = {
+  tree: { name: '桜の木', icon: TreeDeciduous },
   guide: { name: '遊び方', icon: BookOpen },
   skins: { name: 'きせかえ', icon: Shirt },
   ranks: { name: 'ランキング', icon: Trophy },
@@ -30,6 +32,7 @@ interface TitleProps {
   onSkin: (skin: SkinId) => void;
   onControls: (controls: ControlMode) => void;
   onMute: () => void;
+  onVibration: () => void;
   onStart: () => void;
 }
 
@@ -45,7 +48,7 @@ export function Blossom({ size = 24 }: { size?: number }) {
   </svg>;
 }
 
-function GardenMenu({ panel, save, onClose, onSkin, onControls }: Pick<TitleProps, 'save' | 'onSkin' | 'onControls'> & {
+function GardenMenu({ panel, save, onClose, onSkin, onControls, onVibration }: Pick<TitleProps, 'save' | 'onSkin' | 'onControls' | 'onVibration'> & {
   panel: Panel;
   onClose: () => void;
 }) {
@@ -75,9 +78,13 @@ function GardenMenu({ panel, save, onClose, onSkin, onControls }: Pick<TitleProp
               <button aria-pressed={save.controlMode === 'BUTTONS'} onClick={() => onControls('BUTTONS')}><Gamepad2 size={18} />ボタン</button>
               <button aria-pressed={save.controlMode === 'SLIDE'} onClick={() => onControls('SLIDE')}><Hand size={18} />スライド</button>
             </div>
-            <p>{save.controlMode === 'SLIDE' ? '画面かバーを左右になぞって移動。' : '左右の矢印を押して移動。'}空中でもう一度押すと2段ジャンプ！</p>
+            <p>{save.controlMode === 'SLIDE' ? '画面かバーを左右になぞって移動。' : '左右の矢印を押して移動。指をすべらせても切り替えられるよ。'}空中でもう一度押すと2段ジャンプ！</p>
+            {'vibrate' in navigator && <div className="control-options">
+              <button aria-pressed={save.vibration} onClick={onVibration}><Smartphone size={18} />振動 {save.vibration ? 'オン' : 'オフ'}</button>
+            </div>}
             <p>PCでは ← → で移動、Space でジャンプ、Shift でダッシュ、P で一時停止。</p>
           </>}
+          {panel === 'tree' && <TreePanel petals={save.totalPetals} />}
           {panel === 'skins' && <SkinCloset saveData={save} onSelectSkin={onSkin} />}
           {panel === 'ranks' && <RankingBoard saveData={save} mode={rankingMode} onChangeMode={setRankingMode} />}
         </div>
@@ -86,7 +93,7 @@ function GardenMenu({ panel, save, onClose, onSkin, onControls }: Pick<TitleProp
   );
 }
 
-export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onStart }: TitleProps) {
+export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onVibration, onStart }: TitleProps) {
   const [panel, setPanel] = useState<Panel | null>(null);
   const mode = save.selectedMode;
   const equipped = SKINS.find(skin => skin.id === save.selectedSkin) ?? SKINS[0];
@@ -143,7 +150,7 @@ export function TitleScreen({ save, onMode, onSkin, onControls, onMute, onStart 
           </nav>
         </div>
       </div>
-      {panel && <GardenMenu panel={panel} save={save} onSkin={onSkin} onControls={onControls} onClose={() => setPanel(null)} />}
+      {panel && <GardenMenu panel={panel} save={save} onSkin={onSkin} onControls={onControls} onVibration={onVibration} onClose={() => setPanel(null)} />}
     </main>
   );
 }

@@ -84,6 +84,7 @@ export interface SaveData {
   selectedMode: GameMode;
   controlMode: ControlMode;
   isMuted: boolean;
+  vibration: boolean;
 }
 
 export interface ActiveBuffs {
@@ -129,6 +130,9 @@ export function comboMultiplier(combo: number) {
   return combo >= 20 ? 2 : combo >= 10 ? 1.5 : 1;
 }
 
+// Jumps taken after this much footing may earn the air-chain bonus.
+export const AIMED_JUMP_REST_MS = 150;
+export const MAX_AIR_BONUS = 3;
 export const MAX_EXTRA_SECONDS = 20;
 export const FEVER_THRESHOLD = 15;
 export const FEVER_DURATION_MS = 8000;
@@ -207,11 +211,11 @@ export const ENDLESS_UPGRADES: EndlessUpgradeDef[] = [
   {
     id: 'HEART_BLOOM',
     name: '命のつぼみ',
-    maxLevel: 1,
+    maxLevel: 2,
     accentBg: 'bg-rose-50',
     accentText: 'text-rose-700',
     accentBorder: 'border-rose-200',
-    getDescription: () => '減ったライフを +1 回復する',
+    getDescription: () => 'ライフの上限が1つ増え、ハートも1つ回復する',
   },
   {
     id: 'GOLDEN_LUCK',
@@ -242,7 +246,7 @@ export const MODE_META: Record<
   ENDLESS: {
     label: 'エンドレス',
     shortLabel: '進化',
-    summary: '移動直後や空中でキャッチして進化！最初の15個でロボが自動パワーアップ。',
+    summary: '動きながらキャッチして進化！ウェーブ突破でパワーアップし、ハートも1つ回復。',
     ruleBadge: 'ウェーブ進化・ライフ制',
   },
   STORM: {
@@ -429,7 +433,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-rose-400',
   },
   {
-    minScore: { NORMAL: 90, STORM: 200, ENDLESS: 60 },
+    minScore: { NORMAL: 150, STORM: 300, ENDLESS: 150 },
     grade: 'B',
     title: '三分咲き',
     message: 'いい調子！桜吹雪フィーバーを繋げよう！',
@@ -439,7 +443,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-pink-500',
   },
   {
-    minScore: { NORMAL: 250, STORM: 550, ENDLESS: 120 },
+    minScore: { NORMAL: 500, STORM: 900, ENDLESS: 500 },
     grade: 'A',
     title: '五分咲き',
     message: '春の風を味方につけたね！満開まであと少し！',
@@ -449,7 +453,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-pink-600',
   },
   {
-    minScore: { NORMAL: 500, STORM: 1100, ENDLESS: 200 },
+    minScore: { NORMAL: 1300, STORM: 2000, ENDLESS: 1500 },
     grade: 'S',
     title: '満開マスター',
     message: '素晴らしい！見事な満開の桜を咲かせたよ！',
@@ -459,7 +463,7 @@ const BLOOM_TIERS: Array<{
     gradeColor: 'text-rose-600',
   },
   {
-    minScore: { NORMAL: 850, STORM: 1700, ENDLESS: 300 },
+    minScore: { NORMAL: 2600, STORM: 3600, ENDLESS: 4000 },
     grade: 'S+',
     title: '伝説の夜桜',
     message: '圧巻の腕前！桜の精霊もほほえんでいるよ！',

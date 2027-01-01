@@ -10,6 +10,8 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { SakuraGameEngine } = await vite.ssrLoadModule('/src/game/engine.ts');
+const { bankPetals, loadSaveData, recordGameResult } = await vite.ssrLoadModule('/src/game/storage.ts');
+const { getTreeProgress, getTreeGrowth } = await vite.ssrLoadModule('/src/game/tree.ts');
 const { getBloomRank, CANVAS_HEIGHT, GROUND_HEIGHT } = await vite.ssrLoadModule('/src/game/types.ts');
 
 // No rendering or sound is needed for deterministic collision tests.
@@ -56,13 +58,15 @@ test('combo carries half points, stacks with fever and expires after three secon
   assert.equal(game.combo, 0);
 });
 
-test('air catches add a point and hail interrupts the combo', () => {
+test('chained catches in one jump pay more and hail interrupts the combo', () => {
   const game = round();
   game.triggerJump();
-  catchPetals(game, 3);
+  catchPetals(game, 3); // 1, then 1+1, then 1+2
   assert.equal(game.score, 6);
+  catchPetals(game, 2); // the bonus is capped at +3
+  assert.equal(game.score, 14);
   game.handleCollision({ type: 'HAIL', x: 200, y: 300 });
-  assert.equal(game.score, 3);
+  assert.equal(game.score, 11);
   assert.equal(game.combo, 0);
 });
 
@@ -86,8 +90,108 @@ test('time extensions stop at 20 seconds', () => {
 });
 
 test('rank thresholds and remaining points use the selected mode', () => {
-  for (const [mode, target] of [['NORMAL', 850], ['STORM', 1700], ['ENDLESS', 300]]) {
+  for (const [mode, target] of [['NORMAL', 2600], ['STORM', 3600], ['ENDLESS', 4000]]) {
     assert.equal(getBloomRank(target - 1, mode).pointsToNext, 1);
     assert.equal(getBloomRank(target, mode).grade, 'S+');
   }
+});
+
+/** Jump and run the simulation until the robot is back on the ground. */
+function hop(game) {
+  game.triggerJump();
+  do game.updateSimulation(16, 1); while (!game.isGrounded);
+}
+
+test('mashing jump keeps a combo alive but earns no combo, fever or air bonus', () => {
+  const game = round();
+  game.items = [];
+  game.getActiveItemCount = () => 0;
+  hop(game);
+  game.triggerJump(); // no rest after landing
+  catchPetals(game, 5);
+  assert.equal(game.score, 5);
+  assert.equal(game.combo, 0);
+  assert.equal(game.feverMeter, 0);
+  do game.updateSimulation(16, 1); while (!game.isGrounded);
+  for (let i = 0; i < 12; i++) game.updateSimulation(16, 1); // a short rest
+  game.triggerJump();
+  catchPetals(game, 2);
+  assert.equal(game.combo, 2);
+  assert.equal(game.score, 8);
+});
+
+test('a clock never rewinds the time of day', () => {
+  const game = round();
+  game.items = [];
+  game.getActiveItemCount = () => 0;
+  while (game.timeLeftSec > 30) game.updateSimulation(40, 1);
+  const before = game.getDayCycleProgress();
+  game.handleCollision({ type: 'CLOCK', x: 200, y: 300 });
+  game.updateSimulation(16, 1);
+  assert.ok(game.getDayCycleProgress() >= before);
+  while (game.timeLeftSec > 1) game.updateSimulation(40, 1);
+  assert.ok(game.getDayCycleProgress() > 0.95);
+});
+
+test('a direction key pressed in one letter case is released in the other', () => {
+  const game = round();
+  game.setKey('a', true);
+  game.setKey('A', false);
+  assert.equal(game.keys.size, 0);
+});
+
+test('clearing an endless wave mends one heart up to the limit', () => {
+  const game = round('ENDLESS');
+  game.buildUpgradeChoices = () => [{ id: 'WIND_BOOTS' }];
+  game.lives = 1;
+  for (const expected of [2, 3, 3]) {
+    game.waveProgress = game.waveGoal;
+    game.checkWaveClear();
+    assert.equal(game.lives, expected);
+  }
+});
+
+// A save written by the previous release, without the newer fields.
+const oldSave = {
+  highScores: { NORMAL: 700, ENDLESS: 40, STORM: 0 },
+  rankings: { NORMAL: [{ id: 'x', score: 700, maxCombo: 9, skin: 'MATCHA', date: '4/1' }], ENDLESS: [], STORM: [] },
+  totalPetals: 480, unlockedSkins: ['CLASSIC', 'MATCHA'], selectedSkin: 'MATCHA',
+  selectedMode: 'STORM', controlMode: 'SLIDE', isMuted: true,
+};
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (key) => store.get(key) ?? null,
+  setItem: (key, value) => store.set(key, value),
+};
+
+test('existing saves load unchanged under the same key', () => {
+  store.set('sakura_collector_save_v2', JSON.stringify(oldSave));
+  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true });
+});
+
+test('petals of an abandoned round are kept exactly once and add no score', () => {
+  store.set('sakura_collector_save_v2', JSON.stringify(oldSave));
+  const game = round();
+  catchPetals(game, 30);
+  const banked = bankPetals(loadSaveData(), game.takeUnbankedPetals());
+  assert.equal(game.takeUnbankedPetals(), 0);
+  assert.equal(banked.totalPetals, 510);
+  assert.deepEqual(banked.highScores, oldSave.highScores);
+  assert.ok(banked.unlockedSkins.includes('SPIRIT')); // 500 petals
+  assert.deepEqual(loadSaveData(), banked);
+  catchPetals(game, 5);
+  const { nextSave } = recordGameResult(banked, {
+    mode: 'NORMAL', score: 35, petalsCollected: game.takeUnbankedPetals(), maxCombo: 0, skin: 'CLASSIC', durationSec: 60,
+  });
+  assert.equal(nextSave.totalPetals, 515);
+});
+
+test('the tree grows at the planned totals', () => {
+  const names = [0, 99, 100, 500, 1000, 3000, 5000, 10000, 99999].map((n) => getTreeProgress(n).stage.name);
+  assert.deepEqual(names, ['苗木', '苗木', 'つぼみ', '三分咲き', '五分咲き', '満開', '幻想の夜桜', '伝説の黄金桜', '伝説の黄金桜']);
+  assert.equal(getTreeProgress(480).remaining, 20);
+  assert.equal(getTreeProgress(10000).next, null);
+  assert.equal(getTreeGrowth(99, 300).newStage.name, 'つぼみ');
+  assert.deepEqual(getTreeGrowth(99, 300).newGuests.map((g) => g.name), ['ちょうちょ']);
+  assert.equal(getTreeGrowth(100, 120).newStage, null);
 });

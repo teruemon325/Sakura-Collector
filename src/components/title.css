@@ -52,7 +52,7 @@
   justify-content: space-between;
   z-index: 1;
 }
-.counters, .counters span, .sound, .garden nav button, .start-button, .control-options button,
+.counters, .counters span, .sound, .garden nav button, .start-button,
 .garden-menu h2, .garden-menu header button {
   display: flex;
   align-items: center;
@@ -237,9 +237,6 @@
 .menu-content h3 { font-weight: bold; font-size: 15px; }
 .menu-content > p { margin: 6px 0 14px; }
 .menu-content .text-\[11px\] { font-size: 12px; }
-.control-options { display: flex; gap: 8px; margin-block: 8px; }
-.control-options button { flex: 1; border-radius: 12px; background: #eee9f3; padding: 10px; font-weight: bold; }
-.control-options button[aria-pressed=true] { color: #a51858; background: #ffe1ed; box-shadow: inset 0 0 0 2px #fb79aa; }
 @media (min-aspect-ratio: 23/10) {
   .garden-art { object-fit: cover; width: 228dvh; left: 50%; transform: translateX(-50%); mask-image: linear-gradient(90deg, transparent, black 10%,black 90%,transparent); }
   .garden { background: url('../assets/images/garden.webp') center / cover; }
@@ -307,3 +304,30 @@
   .garden-bar { top: 5px; }
   .counters span { padding-inline: 7px; }
 }
+
+/* Four menu entries: icon over label, so names stay readable on narrow phones. */
+.garden nav { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 7px; }
+.garden nav button { flex-direction: column; gap: 1px; height: clamp(52px,7dvh,62px); border-radius: 18px; font-size: clamp(11px,1.6dvh,14px); }
+.garden nav button > svg, .garden nav button > canvas { flex-shrink: 0; }
+.garden nav button:first-child svg { color: #d94b80; fill: #ffd3e2; }
+.garden nav button:nth-child(2) svg { color: #4779c2; fill: #cbeaff; }
+@media (max-height: 650px) {
+  .garden nav button { height: 46px; font-size: 11px; }
+  .garden nav button > svg { width: 18px; height: 18px; }
+  .garden nav button > canvas { width: 22px !important; height: 22px !important; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .garden nav button { height: 42px; font-size: 10.5px; gap: 0; border-radius: 14px; }
+}
+.tree-view { position: relative; border-radius: 18px; overflow: hidden; border: 3px solid white; box-shadow: 0 3px 9px #59394f33; max-width: 46dvh; margin-inline: auto; }
+.tree-view strong { position: absolute; left: 10px; top: 10px; padding: 4px 14px; border-radius: 99px; background: #fffdf7ee; color: #b21d55; font-size: 16px; }
+.tree-message { text-align: center; font-weight: 700; margin: 10px 0 6px !important; }
+.tree-next { font-size: 12px; margin-top: 3px; }
+.tree-panel ol { display: flex; justify-content: space-between; gap: 2px; margin-top: 14px; }
+.tree-panel li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 10px; line-height: 1.25; font-weight: 700; color: #85768f; word-break: keep-all; overflow-wrap: anywhere; }
+.tree-panel li i { display: grid; place-items: center; width: 24px; height: 24px; margin-bottom: 3px; border-radius: 50%; font-style: normal; background: #ece4ee; }
+.tree-panel li[data-state=done] i { background: #f78fb3; color: white; }
+.tree-panel li[data-state=now] { color: #b21d55; }
+.tree-panel li[data-state=now] i { background: #ea3873; color: white; box-shadow: 0 0 0 3px #ffd0e0; }
+.tree-panel li small { margin-top: auto; font-weight: 500; }
+.tree-note { margin-top: 12px; font-size: 12px; color: #6b5b78; }

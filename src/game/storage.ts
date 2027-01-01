@@ -19,6 +19,7 @@ const DEFAULT_SAVE: SaveData = {
   selectedMode: 'NORMAL',
   controlMode: 'BUTTONS',
   isMuted: false,
+  vibration: true,
 };
 
 export function loadSaveData(): SaveData {
@@ -45,6 +46,7 @@ export function loadSaveData(): SaveData {
       selectedMode: parsed.selectedMode ?? 'NORMAL',
       controlMode: parsed.controlMode ?? 'BUTTONS',
       isMuted: Boolean(parsed.isMuted),
+      vibration: parsed.vibration !== false,
     };
     return merged;
   } catch {
@@ -58,6 +60,19 @@ export function persistSaveData(data: SaveData): void {
   } catch {
     // Ignore quota or private-mode errors
   }
+}
+
+/** Keep the petals of a round that ends early; its score is not ranked. */
+export function bankPetals(current: SaveData, petals: number): SaveData {
+  if (petals <= 0) return current;
+  const totalPetals = current.totalPetals + petals;
+  const bestScoreAny = Math.max(...Object.values(current.highScores));
+  const unlockedSkins = SKINS
+    .filter((s) => current.unlockedSkins.includes(s.id) || s.checkUnlock({ totalPetals, bestScoreAny }))
+    .map((s) => s.id);
+  const next = { ...current, totalPetals, unlockedSkins };
+  persistSaveData(next);
+  return next;
 }
 
 export function recordGameResult(

@@ -7,6 +7,7 @@ import {
   DASH_COOLDOWN_MS,
   DASH_DURATION_MS,
   ENDLESS_MAX_LIVES,
+  ENDLESS_MAX_LIVES_CAP,
   ENDLESS_UPGRADES,
   EndlessUpgradeId,
   EndlessWaveEvent,
@@ -19,6 +20,8 @@ import {
   HudSnapshot,
   ItemType,
   MAGNET_DURATION_MS,
+  AIMED_JUMP_REST_MS,
+  MAX_AIR_BONUS,
   MAX_EXTRA_SECONDS,
   SkinDef,
   SkinId,
@@ -27,9 +30,10 @@ import {
   WAVE_EVENT_LABELS,
 } from './types';
 import { audioManager } from './audio';
-import bgMorningUrl from '../assets/images/sakura_bg_morning_1798772165113.jpg';
-import bgSunsetUrl from '../assets/images/sakura_bg_sunset_1798772165007.jpg';
-import bgNightUrl from '../assets/images/sakura_bg_night_1798772165345.jpg';
+import { drawBlossom, drawRobot } from './robot';
+import bgMorningUrl from '../assets/images/sakura_bg_morning.webp';
+import bgSunsetUrl from '../assets/images/sakura_bg_sunset.webp';
+import bgNightUrl from '../assets/images/sakura_bg_night.webp';
 
 // --- Color helpers ---
 interface RGB {
@@ -60,12 +64,6 @@ function lerpHex(hexA: string, hexB: string, t: number): string {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
-function shadeHex(hex: string, factor: number): string {
-  const { r, g, b } = hexToRgb(hex);
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  return `rgb(${clamp(r * factor)}, ${clamp(g * factor)}, ${clamp(b * factor)})`;
-}
-
 // --- Particle & Visual Effect types ---
 interface Particle {
   x: number;
@@ -78,7 +76,7 @@ interface Particle {
   alpha: number;
   decay: number;
   color: string;
-  shape: 'petal' | 'sparkle' | 'shard' | 'puff';
+  shape: 'petal' | 'sparkle' | 'shard' | 'puff' | 'ring';
 }
 
 interface FloatingText {
@@ -146,6 +144,8 @@ type RobotMood = 'NORMAL' | 'HAPPY' | 'HURT';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
+  /** Moments worth a short vibration. */
+  onFeedback?: (kind: 'item' | 'hit' | 'fever') => void;
   onWaveClear?: (info: {
     wave: number;
     nextWave: number;
@@ -188,8 +188,13 @@ export class SakuraGameEngine {
   private vx = 0;
   private isGrounded = true;
   private jumpsRemaining = 2;
+  private landedAtMs = -Infinity;
+  private aimedJump = false;
+  private airCatches = 0;
+  private mashedCatches = 0;
   private direction = 1;
   private walkCycle = 0;
+  private lastActiveAmbient = 0;
   private squashX = 1;
   private squashY = 1;
   private basketBounce = 0;
@@ -214,10 +219,12 @@ export class SakuraGameEngine {
   private standby = false;
   private paused = false;
   private gameTimeMs = 0;
+  private dayProgress = 0;
   private timeLeftSec = GAME_DURATION_SECONDS;
   private extraSeconds = 0;
   private score = 0;
   private petalsCollected = 0;
+  private petalsBanked = 0;
   private lives = ENDLESS_MAX_LIVES;
   private maxLives = ENDLESS_MAX_LIVES;
   private combo = 0;
@@ -361,13 +368,13 @@ export class SakuraGameEngine {
       goal = FIRST_WAVE_GOAL;
     } else if (waveNum === 2) {
       event = 'NORMAL';
-      goal = 28;
+      goal = 24;
     } else if (waveNum === 3) {
       event = 'BREEZE';
-      goal = 45;
+      goal = 30;
     } else if (waveNum === 4) {
       event = 'HAIL_TRIAL';
-      goal = 42;
+      goal = 32;
     } else if (waveNum % 5 === 0) {
       event = 'GOLDEN_SHOWER';
       goal = 35;
@@ -376,8 +383,8 @@ export class SakuraGameEngine {
       event = cycle[(waveNum - 6) % cycle.length];
       goal =
         event === 'HAIL_TRIAL'
-          ? Math.min(70, 40 + waveNum * 3)
-          : Math.min(85, 42 + waveNum * 4);
+          ? Math.min(90, 22 + waveNum * 3)
+          : Math.min(100, 24 + waveNum * 3);
     }
 
     this.waveEvent = event;
@@ -403,7 +410,7 @@ export class SakuraGameEngine {
     const eligible = ENDLESS_UPGRADES.filter((def) => {
       const cur = this.upgradeLevels[def.id] ?? 0;
       if (def.id === 'SHIELD_PETAL') return !this.hasShield && cur < def.maxLevel;
-      if (def.id === 'HEART_BLOOM') return this.lives < this.maxLives && cur < def.maxLevel;
+      if (def.id === 'HEART_BLOOM') return this.maxLives < ENDLESS_MAX_LIVES_CAP && cur < def.maxLevel;
       return cur < def.maxLevel;
     });
 
@@ -454,9 +461,8 @@ export class SakuraGameEngine {
       this.hasShield = true;
       this.upgradeLevels[id] = cur + 1;
     } else if (id === 'HEART_BLOOM') {
-      if (this.lives < this.maxLives) {
-        this.lives += 1;
-      }
+      this.maxLives = Math.min(ENDLESS_MAX_LIVES_CAP, this.maxLives + 1);
+      this.lives = Math.min(this.maxLives, this.lives + 1);
       this.upgradeLevels[id] = cur + 1;
     } else {
       const def = ENDLESS_UPGRADES.find((u) => u.id === id);
@@ -528,7 +534,7 @@ export class SakuraGameEngine {
     const hailExtra =
       (isStorm ? 0.09 : 0) +
       (isEndless ? this.endlessHailAdjustment(endlessLevel) : 0) +
-      (isHailTrial ? 0.14 : 0);
+      (isHailTrial ? 0.06 : 0);
 
     if (r < 0.025 + specialBoost * 0.35) {
       item.type = 'MAGNET';
@@ -558,11 +564,16 @@ export class SakuraGameEngine {
     }
   }
 
+  private expertWaves() {
+    return Math.max(0, this.wave - 6);
+  }
+
   private endlessHailAdjustment(level: number) {
-    // Base hail probability is 16%. Begin at 3%, reaching 11% over 20 seconds.
-    if (this.wave === 1) return -0.13 + 0.08 * Math.min(1, this.gameTimeMs / 20000);
-    if (this.wave === 2) return 0.02;
-    return 0.06 + Math.min(0.36, level * 0.055);
+    // Base hail probability is 16%. Begin at 2%, reaching 7% over 20 seconds.
+    if (this.wave === 1) return -0.14 + 0.05 * Math.min(1, this.gameTimeMs / 20000);
+    if (this.wave === 2) return -0.11;
+    // Waves 3-6 stay welcoming; the climb steepens for experts from wave 7.
+    return Math.min(0.5, -0.125 + level * 0.02 + this.expertWaves() * 0.035);
   }
 
   private configureHailItem(
@@ -580,7 +591,7 @@ export class SakuraGameEngine {
       // Aimed hail starts gently in wave 2.
       const aimChance = this.wave < 3
         ? (this.wave === 1 ? 0 : 0.1)
-        : Math.min(0.6, 0.22 + endlessLevel * 0.07);
+        : Math.min(0.55, 0.06 + endlessLevel * 0.045);
       if (!initialScatter && Math.random() < aimChance) {
         const playerCx = this.px + this.pw / 2;
         const spread = Math.max(70, 145 - endlessLevel * 10);
@@ -588,7 +599,7 @@ export class SakuraGameEngine {
       }
 
       // Diagonal hailstones appear from Wave 3+ to punish camping in one spot
-      const slantChance = this.wave >= 3 ? Math.min(0.65, 0.28 + endlessLevel * 0.06) : 0;
+      const slantChance = this.wave >= 3 ? Math.min(0.6, 0.12 + endlessLevel * 0.05) : 0;
       item.vx =
         Math.random() < slantChance
           ? (Math.random() - 0.5) * Math.min(2.6, 1.0 + endlessLevel * 0.25)
@@ -602,8 +613,9 @@ export class SakuraGameEngine {
       const rawVy =
         3.1 +
         Math.random() * 2.2 +
-        endlessLevel * 0.45 +
-        (isHailTrial ? 1.1 : 0);
+        endlessLevel * 0.24 +
+        this.expertWaves() * 0.2 +
+        (isHailTrial ? 0.5 : 0);
       item.vy = Math.min(9.2, rawVy) * (this.wave === 1 ? 0.75 : 1);
     } else {
       item.vx = 0;
@@ -616,7 +628,9 @@ export class SakuraGameEngine {
     this.skin = getSkinById(skinId);
   }
 
-  setKey(key: string, pressed: boolean) {
+  setKey(rawKey: string, pressed: boolean) {
+    // Shift (dash) changes "a" to "A", so a release must match either case.
+    const key = rawKey.length === 1 ? rawKey.toLowerCase() : rawKey;
     if (pressed) {
       this.keys.add(key);
     } else {
@@ -664,6 +678,10 @@ export class SakuraGameEngine {
     this.vy = 0;
     this.isGrounded = true;
     this.jumpsRemaining = 2;
+    this.landedAtMs = -Infinity;
+    this.aimedJump = false;
+    this.airCatches = 0;
+    this.mashedCatches = 0;
     this.direction = 1;
     this.walkCycle = 0;
     this.squashX = 1;
@@ -679,10 +697,12 @@ export class SakuraGameEngine {
     this.clearInputs();
 
     this.gameTimeMs = 0;
+    this.dayProgress = 0;
     this.timeLeftSec = GAME_DURATION_SECONDS;
     this.extraSeconds = 0;
     this.score = 0;
     this.petalsCollected = 0;
+    this.petalsBanked = 0;
     this.lives = ENDLESS_MAX_LIVES;
     this.maxLives = ENDLESS_MAX_LIVES;
     this.combo = 0;
@@ -738,6 +758,13 @@ export class SakuraGameEngine {
     }
   }
 
+  /** Petals not yet added to the save. Each petal is handed out once. */
+  takeUnbankedPetals(): number {
+    const petals = this.petalsCollected - this.petalsBanked;
+    this.petalsBanked = this.petalsCollected;
+    return petals;
+  }
+
   stop() {
     this.running = false;
     this.standby = false;
@@ -761,6 +788,11 @@ export class SakuraGameEngine {
   private executeJump() {
     if (this.jumpsRemaining <= 0) return;
     const isDouble = !this.isGrounded;
+    if (!isDouble) {
+      // Hopping again the moment the robot lands is mashing, not aiming.
+      this.aimedJump = this.gameTimeMs - this.landedAtMs >= AIMED_JUMP_REST_MS;
+      this.airCatches = 0;
+    }
     const speedBonus = this.isSpeedActive() ? -1.1 : 0;
     this.vy = (isDouble ? -9.4 : -10.5) + speedBonus;
     this.isGrounded = false;
@@ -790,9 +822,9 @@ export class SakuraGameEngine {
 
   private executeDash() {
     if (this.gameTimeMs < this.dashCooldownEnd) return;
-    if (this.keys.has('ArrowLeft') || this.keys.has('a') || this.keys.has('A') || this.keys.has('left-btn')) {
+    if (this.keys.has('ArrowLeft') || this.keys.has('a') || this.keys.has('left-btn')) {
       this.dashDir = -1;
-    } else if (this.keys.has('ArrowRight') || this.keys.has('d') || this.keys.has('D') || this.keys.has('right-btn')) {
+    } else if (this.keys.has('ArrowRight') || this.keys.has('d') || this.keys.has('right-btn')) {
       this.dashDir = 1;
     } else {
       this.dashDir = this.direction;
@@ -898,6 +930,8 @@ export class SakuraGameEngine {
 
     if (this.mode !== 'ENDLESS') {
       this.timeLeftSec = Math.max(0, this.timeLeftSec - dtMs / 1000);
+      // Extra seconds hold the time of day (and difficulty) instead of rewinding it.
+      this.dayProgress = Math.max(this.dayProgress, 1 - this.timeLeftSec / GAME_DURATION_SECONDS);
       if (this.timeLeftSec <= 0) {
         this.finishGame();
         return;
@@ -1027,7 +1061,6 @@ export class SakuraGameEngine {
       this.keys.has('ArrowUp') ||
       this.keys.has(' ') ||
       this.keys.has('w') ||
-      this.keys.has('W') ||
       this.keys.has('jump-btn');
     if (jumpPressed && !this.jumpWasPressed) {
       this.executeJump();
@@ -1038,7 +1071,6 @@ export class SakuraGameEngine {
       this.keys.has('Shift') ||
       this.keys.has('ArrowDown') ||
       this.keys.has('s') ||
-      this.keys.has('S') ||
       this.keys.has('dash-btn');
     if (dashPressed && !this.dashWasPressed) {
       this.executeDash();
@@ -1068,12 +1100,10 @@ export class SakuraGameEngine {
       const left =
         this.keys.has('ArrowLeft') ||
         this.keys.has('a') ||
-        this.keys.has('A') ||
         this.keys.has('left-btn');
       const right =
         this.keys.has('ArrowRight') ||
         this.keys.has('d') ||
-        this.keys.has('D') ||
         this.keys.has('right-btn');
       if (left) {
         moveX -= baseSpeed;
@@ -1098,6 +1128,7 @@ export class SakuraGameEngine {
       });
     }
 
+    if (!this.isGrounded || Math.abs(moveX) > 0.4) this.lastActiveAmbient = this.ambientTime;
     if (this.isGrounded && Math.abs(moveX) > 0.4) {
       this.walkCycle += 0.24 * step * (isSpeed ? 1.3 : 1);
     } else {
@@ -1110,10 +1141,18 @@ export class SakuraGameEngine {
     const floorY = CANVAS_HEIGHT - GROUND_HEIGHT - this.ph;
     if (this.py >= floorY) {
       if (!this.isGrounded && this.vy > 3) {
-        this.squashX = 1.18;
-        this.squashY = 0.84;
+        this.squashX = 1.2;
+        this.squashY = 0.8;
         this.basketBounce = 3.5;
+        for (const side of [-1, -0.5, 0.5, 1]) {
+          this.particles.push({
+            x: this.px + this.pw / 2 + side * 14, y: floorY + this.ph,
+            vx: side * 1.5, vy: -0.25, size: 3.4, rotation: 0, vRot: 0,
+            alpha: 0.65, decay: 0.045, color: '#fff3f7', shape: 'puff',
+          });
+        }
       }
+      if (!this.isGrounded) this.landedAtMs = this.gameTimeMs;
       this.py = floorY;
       this.vy = 0;
       this.isGrounded = true;
@@ -1135,15 +1174,15 @@ export class SakuraGameEngine {
     if (this.mode === 'ENDLESS') {
       if (isGoldenShower) return Math.min(this.items.length, 52);
       const timeRamp = Math.floor(this.gameTimeMs / 15000);
-      const trialBonus = this.waveEvent === 'HAIL_TRIAL' ? 8 : 0;
+      const trialBonus = this.waveEvent === 'HAIL_TRIAL' ? 4 : 0;
       const feverBonus = isFever ? 8 : 0;
-      const total = 20 + (this.wave - 1) * 5 + timeRamp + trialBonus + feverBonus;
+      const total = 20 + (this.wave - 1) * 2 + timeRamp + trialBonus + feverBonus;
       return Math.min(this.items.length, total);
     }
 
     if (isFever) return 46;
 
-    const progress = Math.min(1, (GAME_DURATION_SECONDS - this.timeLeftSec) / GAME_DURATION_SECONDS);
+    const progress = this.dayProgress;
     if (this.mode === 'STORM') {
       return Math.floor(16 + 24 * progress);
     }
@@ -1274,7 +1313,7 @@ export class SakuraGameEngine {
   private handleCollision(item: FallingItem) {
     const isFever = this.isFeverActive();
     const fxX = this.px + this.pw / 2;
-    const fxY = this.py - 20;
+    const fxY = this.py - 30;
 
     if (item.type === 'HAIL') {
       // Endless skill: Dash Breaker smashes hail into bonus points!
@@ -1309,7 +1348,7 @@ export class SakuraGameEngine {
         return;
       }
 
-      this.invulnUntil = this.gameTimeMs + (this.mode === 'ENDLESS' ? 750 : 1150);
+      this.invulnUntil = this.gameTimeMs + (this.mode === 'ENDLESS' ? 1500 : 1150);
       this.mood = 'HURT';
       this.moodUntil = this.gameTimeMs + 950;
       this.combo = 0;
@@ -1319,6 +1358,7 @@ export class SakuraGameEngine {
       this.score = Math.max(0, this.score - 3);
 
       audioManager.playHit();
+      this.callbacks.onFeedback?.('hit');
       this.emitBurst(item.x, item.y, '#94a3b8', 11, 'shard');
 
       if (this.mode === 'ENDLESS') {
@@ -1336,8 +1376,19 @@ export class SakuraGameEngine {
 
     // Allow a short stop to line up a catch. Holding against a wall does not count.
     const airborne = !this.isGrounded;
-    const active = airborne || this.gameTimeMs - this.lastMoveMs <= 650;
+    const aimedAir = airborne && this.aimedJump;
+    // Catches while mashing jump keep a combo alive but do not build it.
+    const active = airborne ? aimedAir : this.gameTimeMs - this.lastMoveMs <= 650;
+    // The first catch of a jump scores normally; chaining more in the same jump pays.
+    const airBonus = aimedAir ? Math.min(MAX_AIR_BONUS, this.airCatches++) : 0;
     if (active) this.advanceCombo();
+    else if (airborne) {
+      if (this.combo) this.comboUntilMs = this.gameTimeMs + COMBO_WINDOW_MS;
+      if (++this.mashedCatches === 4) {
+        this.addFloatingText(CANVAS_WIDTH / 2, 190, '着地してひと呼吸でコンボ！', '#6d3fc0', 1.05);
+        this.floatingTexts[this.floatingTexts.length - 1].maxLife = 110;
+      }
+    }
     this.basketBounce = 3.8;
 
     if (!isFever && active) {
@@ -1357,14 +1408,20 @@ export class SakuraGameEngine {
       }
     }
 
+    this.particles.push({
+      x: fxX, y: this.py - 13, vx: 0, vy: 0, size: item.type === 'PETAL' ? 16 : 28, rotation: 0, vRot: 0,
+      alpha: 0.9, decay: 0.05, color: isFever ? '#ffe27a' : item.type === 'PETAL' ? '#ffd3e2' : '#ffffff', shape: 'ring',
+    });
+
     const base = item.type === 'HEART' ? 5 : item.type === 'PETAL' ? 1 : 2;
     const mult = comboMultiplier(this.combo) * (isFever ? 2 : 1);
     // Carry half-points between catches so the displayed score stays integral.
-    const total = (base + (airborne ? 1 : 0)) * mult + this.scoreFraction;
+    const total = (base + airBonus) * mult + this.scoreFraction;
     const pts = Math.floor(total);
     this.scoreFraction = total - pts;
     this.score += pts;
-    const label = airborne ? `空中 +${pts}` : `+${pts}`;
+    const label = airBonus ? `空中${this.airCatches}連 +${pts}` : `+${pts}`;
+    if (item.type !== 'PETAL') this.callbacks.onFeedback?.('item');
     if (item.type === 'PETAL') {
       this.petalsCollected += 1;
       audioManager.playCollect(Math.max(1, this.combo));
@@ -1422,6 +1479,8 @@ export class SakuraGameEngine {
     const clearedWave = this.wave;
     const bonus = (this.waveEvent === 'HAIL_TRIAL' ? 40 : 25) + clearedWave * 10;
     this.score += bonus;
+    // Clearing a wave mends one heart, so a good run can recover from early hits.
+    this.lives = Math.min(this.maxLives, this.lives + 1);
 
     // Automatically grant a random Sakura Blessing without pausing gameplay
     const [granted] = this.buildUpgradeChoices();
@@ -1459,6 +1518,7 @@ export class SakuraGameEngine {
     this.mood = 'HAPPY';
     this.moodUntil = this.feverUntilMs;
     audioManager.playFeverStart();
+    this.callbacks.onFeedback?.('fever');
     audioManager.setFeverMode(true);
     this.wasFever = true;
     this.emitBurst(this.px + this.pw / 2, this.py - 12, '#fde047', 20, 'petal');
@@ -1494,7 +1554,7 @@ export class SakuraGameEngine {
       }
       return 1 - (cycle - 0.78) / 0.22;
     }
-    return Math.max(0, Math.min(1, (GAME_DURATION_SECONDS - this.timeLeftSec) / GAME_DURATION_SECONDS));
+    return this.dayProgress;
   }
 
   private pushHud(force: boolean) {
@@ -1538,18 +1598,18 @@ export class SakuraGameEngine {
   }
 
   // --- Rendering helpers ---
-  private drawCoverImage(ctx: CanvasRenderingContext2D, img: HTMLImageElement, alpha: number) {
+  private drawCoverImage(ctx: CanvasRenderingContext2D, img: HTMLImageElement, alpha: number, shift: number) {
     if (alpha <= 0.005) return;
     const iw = img.naturalWidth;
     const ih = img.naturalHeight;
     if (!iw || !ih) return;
 
-    const targetW = CANVAS_WIDTH + 16;
+    const targetW = CANVAS_WIDTH + 28;
     const targetH = CANVAS_HEIGHT + 16;
     const scale = Math.max(targetW / iw, targetH / ih);
     const dw = iw * scale;
     const dh = ih * scale;
-    const dx = (CANVAS_WIDTH - dw) / 2;
+    const dx = (CANVAS_WIDTH - dw) / 2 + shift;
     const dy = (CANVAS_HEIGHT - dh) / 2;
 
     ctx.save();
@@ -1591,15 +1651,18 @@ export class SakuraGameEngine {
     ctx.fillStyle = grad;
     ctx.fillRect(-10, -10, CANVAS_WIDTH + 20, CANVAS_HEIGHT + 20);
 
+    // The far scenery drifts a few pixels against the robot for depth.
+    const shift = (0.5 - (this.px + this.pw / 2) / CANVAS_WIDTH) * 10;
+
     // Draw crossfaded painterly illustrations!
     if (this.bgMorning.loaded && sunsetWeight < 0.995 && nightWeight < 0.995) {
-      this.drawCoverImage(ctx, this.bgMorning.img, 1);
+      this.drawCoverImage(ctx, this.bgMorning.img, 1, shift);
     }
     if (this.bgSunset.loaded && sunsetWeight > 0.005 && nightWeight < 0.995) {
-      this.drawCoverImage(ctx, this.bgSunset.img, sunsetWeight);
+      this.drawCoverImage(ctx, this.bgSunset.img, sunsetWeight, shift);
     }
     if (this.bgNight.loaded && nightWeight > 0.005) {
-      this.drawCoverImage(ctx, this.bgNight.img, nightWeight);
+      this.drawCoverImage(ctx, this.bgNight.img, nightWeight, shift);
     }
 
     // Subtle atmospheric readability veil so falling petals pop crisply over detailed scenery
@@ -1636,8 +1699,8 @@ export class SakuraGameEngine {
     // Subtle sunlit ground horizon rim
     ctx.fillStyle =
       nightWeight > 0.5
-        ? 'rgba(249, 168, 212, 0.25)'
-        : 'rgba(255, 255, 255, 0.45)';
+        ? 'rgba(249, 168, 212, 0.12)'
+        : 'rgba(255, 255, 255, 0.18)';
     ctx.fillRect(0, floorTop, CANVAS_WIDTH, 1.5);
 
     // Scattered delicate fallen petals along the bottom path
@@ -1723,6 +1786,30 @@ export class SakuraGameEngine {
     const isGoldenShower = this.mode === 'ENDLESS' && this.waveEvent === 'GOLDEN_SHOWER';
     if (isFever || isGoldenShower) {
       ctx.save();
+      // Slow sun rays stay behind the play; low alpha keeps hail readable.
+      ctx.save();
+      ctx.translate(CANVAS_WIDTH / 2, CANVAS_HEIGHT * 0.42);
+      ctx.rotate(this.ambientTime * 0.00012);
+      ctx.fillStyle = isNight ? 'rgba(255, 214, 120, 0.09)' : 'rgba(255, 246, 190, 0.24)';
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a - 0.11) * 460, Math.sin(a - 0.11) * 460);
+        ctx.lineTo(Math.cos(a + 0.11) * 460, Math.sin(a + 0.11) * 460);
+      }
+      ctx.fill();
+      ctx.restore();
+      // A blizzard of pale petals, clearly smaller than the ones to catch
+      ctx.fillStyle = isNight ? 'rgba(255, 205, 225, 0.4)' : 'rgba(255, 240, 246, 0.7)';
+      for (let i = 0; i < 26; i++) {
+        const speed = 0.07 + (i % 5) * 0.018;
+        const x = (i * 97 + this.ambientTime * speed) % (CANVAS_WIDTH + 30) - 15;
+        const y = (i * 61 + this.ambientTime * speed * 0.8) % (CANVAS_HEIGHT - 40);
+        ctx.beginPath();
+        ctx.ellipse(x, y, 3.2, 1.6, i + this.ambientTime * 0.003, 0, Math.PI * 2);
+        ctx.fill();
+      }
       const pulse = 0.2 + 0.1 * Math.sin(this.ambientTime * 0.012);
       const borderGrad = ctx.createRadialGradient(
         CANVAS_WIDTH / 2,
@@ -1750,7 +1837,7 @@ export class SakuraGameEngine {
       ctx.globalAlpha = img.alpha;
       ctx.fillStyle = img.color;
       ctx.beginPath();
-      ctx.roundRect(img.x, img.y + 15, this.pw, this.ph - 15, 9);
+      ctx.roundRect(img.x - 3, img.y + 8, this.pw + 6, this.ph - 16, 11);
       ctx.fill();
       ctx.restore();
     }
@@ -1766,6 +1853,8 @@ export class SakuraGameEngine {
         }
       }
     }
+
+    this.drawForeground(ctx, isNight);
 
     // Burst Particles
     for (const p of this.particles) {
@@ -1786,6 +1875,13 @@ export class SakuraGameEngine {
         ctx.lineTo(-p.size * 0.6, 0);
         ctx.closePath();
         ctx.fill();
+      } else if (p.shape === 'ring') {
+        // Ripple over the basket: widens as it fades
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.4 * p.alpha;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 24 + p.size * (1 - p.alpha), 5 + p.size * 0.4 * (1 - p.alpha), 0, 0, Math.PI * 2);
+        ctx.stroke();
       } else if (p.shape === 'puff') {
         ctx.beginPath();
         ctx.arc(0, 0, p.size, 0, Math.PI * 2);
@@ -1839,7 +1935,6 @@ export class SakuraGameEngine {
     const bottomY = this.py + this.ph;
     const bob = this.isGrounded ? Math.abs(Math.sin(this.walkCycle)) * 2.5 : 0;
     const tilt = this.vx * 0.018;
-    const outlineColor = isNight ? 'rgba(255, 241, 242, 0.42)' : 'rgba(41, 31, 38, 0.55)';
 
     // Soft grounded shadow
     const distFromGround = Math.max(0, CANVAS_HEIGHT - GROUND_HEIGHT - bottomY);
@@ -1897,240 +1992,45 @@ export class SakuraGameEngine {
     ctx.translate(cx, bottomY - bob);
     ctx.rotate(tilt);
     ctx.scale(this.direction * this.squashX, this.squashY);
-    ctx.translate(0, -this.ph / 2);
-
-    // Legs (outlined tiny rounded boots)
-    const legSwing = this.isGrounded ? Math.sin(this.walkCycle) * 3.5 : 2;
-    const armBase = isNight ? c.armsNight : c.armsDay;
-    ctx.fillStyle = armBase;
-    ctx.strokeStyle = outlineColor;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(-11.5, this.ph / 2 - 5.5 + legSwing * 0.4, 8.5, 6.5, 3.2);
-    ctx.roundRect(3, this.ph / 2 - 5.5 - legSwing * 0.4, 8.5, 6.5, 3.2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Robot Body with 3D cylindrical gradient shading
-    const bodyBase = isNight ? c.bodyNight : c.bodyDay;
-    const bodyGrad = ctx.createLinearGradient(-this.pw / 2, -this.ph / 2 + 15, this.pw / 2, this.ph / 2);
-    bodyGrad.addColorStop(0, shadeHex(bodyBase, 1.15));
-    bodyGrad.addColorStop(0.55, bodyBase);
-    bodyGrad.addColorStop(1, shadeHex(bodyBase, 0.8));
-
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath();
-    ctx.roundRect(-this.pw / 2, -this.ph / 2 + 14, this.pw, this.ph - 17, 9);
-    ctx.fill();
-    ctx.strokeStyle = outlineColor;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Specular ceramic rim highlight on left side of body
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.beginPath();
-    ctx.roundRect(-this.pw / 2 + 2.5, -this.ph / 2 + 17, 4, this.ph - 26, 2);
-    ctx.fill();
-
-    // Optional Spirit halo / skin accent trim
-    if (this.skin.id === 'SPIRIT') {
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2.2;
-      ctx.shadowBlur = 8;
-      ctx.shadowColor = '#facc15';
-      ctx.beginPath();
-      ctx.ellipse(0, -this.ph / 2 - 23, 15, 3.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    } else if (c.accent) {
-      ctx.fillStyle = c.accent;
-      ctx.beginPath();
-      ctx.roundRect(-this.pw / 2 + 5, this.ph / 2 - 11, this.pw - 10, 3.2, 1.5);
-      ctx.fill();
-    }
-
-    // --- Artisanal Woven Bamboo Basket ("Kago") ---
-    const by = this.basketBounce * 0.45;
-    const bw = this.getBasketWidthBonus();
-    const basketBase = isNight ? c.basketNight : c.basketDay;
-    const basketLine = isNight ? c.basketLineNight : c.basketLineDay;
-
-    // Basket dark hollow interior ellipse (behind petals)
-    ctx.fillStyle = shadeHex(basketLine, 0.65);
-    ctx.beginPath();
-    ctx.ellipse(0, -this.ph / 2 - 15 + by, this.pw / 2 + 9 + bw, 4.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Collected Petals piled inside the basket mouth
-    const visiblePetals = Math.min(Math.floor(this.score / 2) + (this.score > 0 ? 1 : 0), 18);
-    const basketColors = isFever ? ['#fde047', '#fef08a', '#fbbf24'] : ['#ffb7c5', '#ffd1dc', '#f9a8d4'];
-    if (isNight || isFever) {
-      ctx.shadowBlur = 8;
-      ctx.shadowColor = isFever ? '#fde047' : '#ffb7c5';
-    }
-    for (let i = 0; i < visiblePetals; i++) {
-      const px = Math.sin(i * 1.7) * (this.pw / 2 + 2 + bw * 0.72);
-      const py = -this.ph / 2 - 14 - Math.floor(i / 5) * 3.2 + this.basketBounce * 0.9;
-      ctx.fillStyle = basketColors[i % basketColors.length];
-      ctx.beginPath();
-      ctx.ellipse(px, py, 4.5, 2.3, i * 0.7, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.shadowBlur = 0;
-
-    // Basket outer trapezoid with warm sunlit gradient
-    const basketGrad = ctx.createLinearGradient(-this.pw / 2 - 9 - bw, 0, this.pw / 2 + 9 + bw, 0);
-    basketGrad.addColorStop(0, shadeHex(basketBase, 1.18));
-    basketGrad.addColorStop(0.55, basketBase);
-    basketGrad.addColorStop(1, shadeHex(basketBase, 0.72));
-
-    ctx.fillStyle = basketGrad;
-    ctx.beginPath();
-    ctx.moveTo(-this.pw / 2 - 2 - bw * 0.35, -this.ph / 2 + 12 + by);
-    ctx.lineTo(this.pw / 2 + 2 + bw * 0.35, -this.ph / 2 + 12 + by);
-    ctx.lineTo(this.pw / 2 + 9 + bw, -this.ph / 2 - 14 + by);
-    ctx.lineTo(-this.pw / 2 - 9 - bw, -this.ph / 2 - 14 + by);
-    ctx.closePath();
-    ctx.fill();
-
-    // Bamboo cross-weave pattern clipped to basket
-    ctx.save();
-    ctx.clip();
-    ctx.strokeStyle = basketLine;
-    ctx.lineWidth = 1.1;
-    ctx.globalAlpha = 0.7;
-    for (let row = -12; row <= 10; row += 5) {
-      ctx.beginPath();
-      ctx.moveTo(-this.pw / 2 - 10 - bw, -this.ph / 2 + row + by);
-      ctx.lineTo(this.pw / 2 + 10 + bw, -this.ph / 2 + row + by);
-      ctx.stroke();
-    }
-    const maxCol = Math.ceil(24 + bw);
-    for (let col = -maxCol; col <= maxCol; col += 8) {
-      ctx.beginPath();
-      ctx.moveTo(col, -this.ph / 2 - 16 + by);
-      ctx.lineTo(col * 0.72, -this.ph / 2 + 14 + by);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Crisp outer basket outline
-    ctx.strokeStyle = outlineColor;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-this.pw / 2 - 2 - bw * 0.35, -this.ph / 2 + 12 + by);
-    ctx.lineTo(this.pw / 2 + 2 + bw * 0.35, -this.ph / 2 + 12 + by);
-    ctx.lineTo(this.pw / 2 + 9 + bw, -this.ph / 2 - 14 + by);
-    ctx.lineTo(-this.pw / 2 - 9 - bw, -this.ph / 2 - 14 + by);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Thick woven front rim lip (clearly marks the catch opening!)
-    ctx.strokeStyle = isNight ? shadeHex(basketBase, 1.3) : '#fde68a';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.ellipse(0, -this.ph / 2 - 14.5 + by, this.pw / 2 + 9.2 + bw, 3.6, 0, 0.05, Math.PI - 0.05);
-    ctx.stroke();
-
-    // Match the flower on the title illustration.
-    this.drawBlossom(ctx, this.pw / 2 + 3 + bw * 0.85, -this.ph / 2 - 8 + by, 6.5);
-    if (this.skin.id === 'CLASSIC') this.drawBlossom(ctx, 0, this.ph / 2 - 10, 4.2);
-
-    // --- Robot Face Visor Screen ---
-    ctx.fillStyle = c.faceScreen;
-    ctx.beginPath();
-    ctx.roundRect(-this.pw / 2 + 3, -this.ph / 2 + 17, this.pw - 6, 18, 6);
-    ctx.fill();
-
-    // Subtle glass sheen across visor
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-    ctx.beginPath();
-    ctx.roundRect(-this.pw / 2 + 6.5, -this.ph / 2 + 20, this.pw - 13, 5.5, 3);
-    ctx.fill();
-
-    // Cute Pink Cheeks
-    ctx.fillStyle = c.cheek;
-    ctx.globalAlpha = isNight ? 0.55 : 0.7;
-    ctx.beginPath();
-    ctx.arc(-9.5, -this.ph / 2 + 28.5, 2.7, 0, Math.PI * 2);
-    ctx.arc(9.5, -this.ph / 2 + 28.5, 2.7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-
-    // Expressions
-    const eyeColor = this.mood === 'HURT' ? '#f87171' : isNight ? c.eyesNight : c.eyesDay;
-    ctx.strokeStyle = eyeColor;
-    ctx.fillStyle = eyeColor;
-    ctx.lineWidth = 2.1;
-    ctx.lineCap = 'round';
-    ctx.shadowBlur = isNight ? 10 : 4;
-    ctx.shadowColor = eyeColor;
-
-    if (this.mood === 'HURT') {
-      ctx.beginPath();
-      ctx.moveTo(-8, -this.ph / 2 + 24);
-      ctx.lineTo(-4, -this.ph / 2 + 26.5);
-      ctx.lineTo(-8, -this.ph / 2 + 29);
-      ctx.moveTo(8, -this.ph / 2 + 24);
-      ctx.lineTo(4, -this.ph / 2 + 26.5);
-      ctx.lineTo(8, -this.ph / 2 + 29);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0, -this.ph / 2 + 32, 3, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-    } else if (this.mood === 'HAPPY' || isFever) {
-      ctx.beginPath();
-      ctx.arc(-6, -this.ph / 2 + 25.5, 2.4, 0, Math.PI * 2);
-      ctx.arc(6, -this.ph / 2 + 25.5, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(0, -this.ph / 2 + 28, 4, 0, Math.PI);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.arc(-6, -this.ph / 2 + 27, 3, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(6, -this.ph / 2 + 27, 3, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0, -this.ph / 2 + 28.5, 3, Math.PI * 0.1, Math.PI * 0.9);
-      ctx.stroke();
-    }
-    ctx.shadowBlur = 0;
-
-    // Swinging Arms (with outline)
-    const armOffset = this.isGrounded ? Math.sin(this.walkCycle) * 2.5 : -3;
-    ctx.fillStyle = armBase;
-    ctx.strokeStyle = outlineColor;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(-this.pw / 2 - 4.5, -this.ph / 2 + 24 + armOffset, 6.5, 12.5, 3.2);
-    ctx.roundRect(this.pw / 2 - 2, -this.ph / 2 + 24 - armOffset, 6.5, 12.5, 3.2);
-    ctx.fill();
-    ctx.stroke();
-
+    drawRobot(ctx, {
+      skin: this.skin,
+      night: isNight,
+      fever: isFever,
+      mood: this.mood,
+      time: this.ambientTime,
+      walk: this.walkCycle,
+      moving: Math.abs(this.vx) > 0.4,
+      airborne: !this.isGrounded,
+      vy: this.vy,
+      idleMs: this.ambientTime - this.lastActiveAmbient,
+      fill: Math.sqrt(this.petalsCollected / 250),
+      basketBounce: this.basketBounce,
+      basketWidth: this.getBasketWidthBonus(),
+    });
     ctx.restore();
   }
 
-  private drawBlossom(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  /** Blossom sprigs in the lower corners, kept below the catch area. */
+  private drawForeground(ctx: CanvasRenderingContext2D, isNight: boolean) {
+    const sway = Math.sin(this.ambientTime * 0.0011) * 1.6 + this.windCurrent * 3;
+    const shift = ((this.px + this.pw / 2) / CANVAS_WIDTH - 0.5) * 8;
     ctx.save();
-    ctx.translate(x, y);
-    ctx.fillStyle = '#ff7ea6';
-    ctx.strokeStyle = '#ffe5ee';
-    ctx.lineWidth = 0.7;
-    for (let p = 0; p < 5; p++) {
-      ctx.rotate(2 * Math.PI / 5);
-      ctx.beginPath();
-      ctx.ellipse(0, -size * 0.55, size * 0.32, size * 0.49, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    if (isNight) ctx.globalAlpha = 0.72;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side < 0 ? -2 - shift : CANVAS_WIDTH + 2 - shift, CANVAS_HEIGHT + 2);
+      ctx.scale(-side, 1);
+      ctx.fillStyle = '#75a957';
+      for (const [x, y, a] of [[16, -12, -0.5], [44, -6, -0.2], [30, -19, -0.9]]) {
+        ctx.beginPath();
+        ctx.ellipse(x + sway * 0.5, y, 9, 3.6, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (const [x, y, s] of [[6, -22, 12], [25, -9, 11], [46, -5, 8]]) {
+        drawBlossom(ctx, x + sway, y, s);
+      }
+      ctx.restore();
     }
-    ctx.fillStyle = '#ffe07a';
-    ctx.beginPath();
-    ctx.arc(0, 0, size * 0.24, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
   }
 
@@ -2139,15 +2039,16 @@ export class SakuraGameEngine {
     ctx.translate(item.x, item.y);
 
     if (item.type === 'PETAL') {
-      ctx.rotate(item.rotation);
-      // The notched silhouette stays legible even edge-on against the cherry trees.
-      const flutter = 0.78 + 0.22 * Math.abs(Math.cos(item.flutterPhase));
-      ctx.scale(1, flutter);
+      // Petals rock and roll over as they fall; the floor on the scale keeps them legible edge-on.
+      ctx.rotate(item.rotation + Math.sin(item.flutterPhase * 0.7) * 0.5);
+      const turn = Math.cos(item.flutterPhase);
+      const back = turn < 0;
+      ctx.scale(1, 0.5 + 0.5 * Math.abs(turn));
       const s = item.size + 1;
       const petal = ctx.createLinearGradient(0, -s, 0, s);
-      petal.addColorStop(0, item.isFeverBonus ? '#fffdc1' : '#ffe7f1');
-      petal.addColorStop(0.55, item.isFeverBonus ? '#ffd13c' : '#ff7eb2');
-      petal.addColorStop(1, item.isFeverBonus ? '#ff8f19' : '#ea2e73');
+      petal.addColorStop(0, item.isFeverBonus ? '#fffdc1' : back ? '#fff6fa' : '#ffe7f1');
+      petal.addColorStop(0.55, item.isFeverBonus ? '#ffd13c' : back ? '#ffaccb' : '#ff7eb2');
+      petal.addColorStop(1, item.isFeverBonus ? '#ff8f19' : back ? '#f0568f' : '#ea2e73');
       ctx.fillStyle = petal;
       ctx.beginPath();
       ctx.moveTo(-s * 0.12, -s * 0.48);
