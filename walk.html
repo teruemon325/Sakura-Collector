@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>お花見さんぽ（試作）</title>
-    <meta name="claude:search" content="A short side-scrolling walking game in Japanese. A small basket robot strolls along a path of cherry trees, gathers petals, hops over puddles and rolling acorns, and reaches a picnic with animals. Played with arrow keys or touch buttons. A trial version of one course." />
+    <meta name="claude:search" content="A short side-scrolling walking game in Japanese. A small basket robot strolls along a path of cherry trees, gathers petals, hops over puddles and rolling acorns, and reaches a picnic with animals. Played with arrow keys or touch buttons. Three courses: a morning avenue, a river at dusk with boats and stepping stones, and stone steps at night lit by lanterns. A trial version." />
     <meta name="robots" content="noindex" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&amp;display=swap" media="print" onload="this.media='all'" />
   </head>
@@ -28,7 +28,8 @@
     </div>
     <div id="card"><section role="dialog" aria-labelledby="card-title">
       <h1 id="card-title"></h1><div id="card-text"></div>
-      <button id="go" type="button"></button><button id="again" type="button" hidden></button>
+      <div id="courses"></div>
+      <div id="acts"><button id="go" type="button"></button><button id="again" type="button" hidden></button><button id="pick" type="button" hidden>コースをえらぶ</button></div>
       <p class="trial">試作版です。ここで集めた花びらは、本編には入りません。</p>
     </section></div>
     <script type="module" src="/src/walk/main.ts"></script>

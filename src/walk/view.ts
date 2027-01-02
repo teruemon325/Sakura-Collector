@@ -1,14 +1,42 @@
 // お花見さんぽ（試作）: everything drawn on the canvas.
-import farUrl from '../assets/images/sakura_bg_morning.webp';
+import morningUrl from '../assets/images/sakura_bg_morning.webp';
+import nightUrl from '../assets/images/sakura_bg_night.webp';
+import duskUrl from '../assets/images/sakura_bg_sunset.webp';
 import { drawVisitor } from '../game/drawVisitor';
 import { drawBlossom, drawRobot } from '../game/robot';
 import { SKINS } from '../game/types';
 import type { VisitorId } from '../game/visitors';
-import { ACORN_R, COURSE, type Walk, windAt } from './world';
+import { ACORN_R, type Course, type Stand, type Walk, floorAt, standAt, windAt, windWay } from './world';
 
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
-const PARTY: [VisitorId, number][] = [['CAT', 95], ['RABBIT', 165], ['FROG', 235], ['SHIBA', 305]];
+const SEATS = [95, 165, 235, 305];
+interface Look {
+  far: string; sky: string; haze: string;
+  hedge: string; grass: string; blade: string; path: string; edge: string;
+  blossom: string[]; water: string; deep: string;
+  party: VisitorId[];
+}
+const LOOKS: Record<Course['id'], Look> = {
+  MORNING: {
+    far: morningUrl, sky: '#cfe9f6', haze: 'rgba(255, 249, 251, 0.34)',
+    hedge: '#8fbf78', grass: '#79b661', blade: '#5f9e4b', path: '#efd9b4', edge: '#dcc093',
+    blossom: ['#f29dbb', '#f8b5cd', '#fdd0e0', '#ffe3ed'], water: '#86c9e8', deep: '#4f93bd',
+    party: ['CAT', 'RABBIT', 'FROG', 'SHIBA'],
+  },
+  DUSK: {
+    far: duskUrl, sky: '#f9c9a8', haze: 'rgba(255, 240, 228, 0.3)',
+    hedge: '#a3a765', grass: '#8d9c55', blade: '#6c7c41', path: '#efc99c', edge: '#d5a675',
+    blossom: ['#e98aa2', '#f5a5b2', '#fcc2c0', '#ffdcd0'], water: '#8b93cf', deep: '#5b5f9e',
+    party: ['SQUIRREL', 'DEER', 'SPARROW', 'TANUKI'],
+  },
+  NIGHT: {
+    far: nightUrl, sky: '#232a5c', haze: 'rgba(28, 28, 78, 0.22)',
+    hedge: '#3f6470', grass: '#3c6068', blade: '#2c4a55', path: '#a7a8c6', edge: '#7f80a6',
+    blossom: ['#b671ac', '#cf8fc0', '#e6b0d3', '#f6d3e6'], water: '#5874c4', deep: '#2b3c86',
+    party: ['OWL', 'FOX', 'MINI_ROBO', 'CAT'],
+  },
+};
 /** A steady 0..1 value for each whole number, so the scenery never flickers. */
 const rough = (n: number) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
 
@@ -35,9 +63,12 @@ function petalShape(ctx: Ctx, size: number) {
 
 export class WalkView {
   private ctx: Ctx;
-  private far = new Image();
+  private course!: Course;
+  private look!: Look;
+  private far!: HTMLImageElement;
   private strip: HTMLCanvasElement | null = null;
-  private clump: HTMLCanvasElement;
+  private clump!: HTMLCanvasElement;
+  private dark = document.createElement('canvas');
   private w = 0;
   private h = 0;
   private scale = 1;
@@ -51,10 +82,21 @@ export class WalkView {
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
-    this.far.src = farUrl;
+  }
+
+  /** Dress the scenery for a course and go back to its start. */
+  open(course: Course) {
+    this.camX = 0;
+    this.camY = 0;
+    this.bits = [];
+    if (this.course === course) return;
+    this.course = course;
+    this.look = LOOKS[course.id];
+    this.strip = null;
+    this.far = new Image();
+    this.far.src = this.look.far;
     this.clump = sheet(150, 90, (ctx) => {
-      const colours = ['#f29dbb', '#f8b5cd', '#fdd0e0', '#ffe3ed'];
-      colours.forEach((colour, layer) => {
+      this.look.blossom.forEach((colour, layer) => {
         ctx.fillStyle = colour;
         for (let i = 0; i < 15; i++) {
           const a = rough(i + layer * 31) * TAU;
@@ -78,12 +120,6 @@ export class WalkView {
     this.groundY = this.h - Math.max(62, (controls && controls + (height > width ? 26 : -8)) / this.scale);
   }
 
-  reset() {
-    this.camX = 0;
-    this.camY = 0;
-    this.bits = [];
-  }
-
   burst(x: number, y: number, colour: string, count: number, power = 2) {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * TAU;
@@ -92,12 +128,12 @@ export class WalkView {
   }
 
   draw(walk: Walk, time: number, steps: number) {
-    const { ctx } = this;
+    const { ctx, course } = this;
     const lead = this.w * (walk.facing > 0 ? 0.34 : 0.56);
-    const aim = Math.max(0, Math.min(COURSE.goal + 420 - this.w, walk.x - lead));
+    const aim = Math.max(0, Math.min(course.goal + 420 - this.w, walk.x - lead));
     const ease = (rate: number) => 1 - (1 - rate) ** steps;
     this.camX = Math.abs(aim - this.camX) > this.w * 1.5 ? aim : this.camX + (aim - this.camX) * ease(0.08);
-    this.camY += (Math.max(0, -walk.y + 175 - this.groundY) - this.camY) * ease(0.1);
+    this.camY += (Math.max(-floorAt(course, walk.x), -walk.y + 175 - this.groundY) - this.camY) * ease(0.1);
     const moving = Math.abs(walk.vx) > 0.4 && !walk.hurt;
     if (moving && walk.grounded) this.phase += 0.22 * steps;
     this.still = moving || !walk.grounded ? 0 : this.still + steps * 16.7;
@@ -108,13 +144,17 @@ export class WalkView {
     const shown = (x: number, w: number) => x + w > this.camX - 100 && x < this.camX + this.w + 100;
 
     this.drawGround();
-    for (const puddle of COURSE.puddles) if (shown(puddle.x, puddle.w)) this.drawPuddle(puddle.x, puddle.w, time);
-    for (const stand of COURSE.stands) if (shown(stand.x, stand.w)) this.drawStand(stand.x, stand.y, stand.w);
-    COURSE.hills.forEach((hill) => { if (shown(hill.x, 120)) this.drawStump(hill.x + 10); });
-    COURSE.lanterns.forEach((x, i) => { if (shown(x - 30, 60)) this.drawLantern(x - 32, i <= walk.lantern, time); });
-    if (shown(COURSE.goal, 420)) this.drawParty(time);
+    for (const puddle of course.puddles) if (shown(puddle.x, puddle.w)) this.drawPuddle(puddle.x, puddle.w, !!puddle.river, time);
+    for (const stand of course.stands) {
+      const at = standAt(stand, walk.steps);
+      if (shown(at.x, stand.w)) this.drawFooting(stand, at.x, at.y, time);
+    }
+    course.hills.forEach((hill) => { if (shown(hill.x, 120)) this.at(hill.x + 25, () => this.drawStump(0)); });
+    course.lanterns.forEach((x, i) => { if (shown(x - 30, 60)) this.at(x - 32, () => this.drawLantern(0, i <= walk.lantern, time)); });
+    if (shown(course.goal, 420)) this.at(course.goal, () => this.drawParty(time));
+    if (course.id === 'NIGHT') this.drawDark(walk);
 
-    COURSE.petals.forEach((petal, i) => {
+    course.petals.forEach((petal, i) => {
       if (walk.got[i] || !shown(petal.x, 20)) return;
       const y = petal.y + Math.sin(time * 0.003 + i) * 3;
       if (petal.big) {
@@ -136,7 +176,7 @@ export class WalkView {
       ctx.stroke();
       ctx.restore();
     });
-    for (const acorn of walk.acorns) this.drawAcorn(acorn.x, acorn.spin);
+    for (const acorn of walk.acorns) this.at(acorn.x, () => this.drawAcorn(0, acorn.spin));
     this.drawWalker(walk, time);
 
     for (const bit of this.bits) {
@@ -161,8 +201,8 @@ export class WalkView {
 
   /** The morning picture as an endless strip: each end melts into the next copy. */
   private drawFar() {
-    const { ctx, far } = this;
-    ctx.fillStyle = '#cfe9f6';
+    const { ctx, far, look } = this;
+    ctx.fillStyle = look.sky;
     ctx.fillRect(0, 0, this.w, this.h);
     if (!this.strip && far.complete && far.naturalWidth) {
       const width = far.naturalWidth;
@@ -194,80 +234,218 @@ export class WalkView {
       ctx.drawImage(this.strip, i * width - offset, 0, width + 1, height);
     }
     // A little haze keeps the path and everything on it in front.
-    ctx.fillStyle = 'rgba(255, 249, 251, 0.34)';
+    ctx.fillStyle = look.haze;
     ctx.fillRect(0, 0, this.w, this.h);
   }
 
+  /** Paint something that stands on the path at `x`. */
+  private at(x: number, paint: () => void) {
+    this.ctx.save();
+    this.ctx.translate(x, floorAt(this.course, x));
+    paint();
+    this.ctx.restore();
+  }
+
   private drawGround() {
-    const { ctx } = this;
+    const { ctx, course, look } = this;
     const left = this.camX - 10;
-    const width = this.w + 20;
-    const deep = this.h;
-    // Hedge
-    ctx.fillStyle = '#8fbf78';
-    for (let i = Math.floor(left / 46) - 1; i * 46 < left + width + 46; i++) {
+    const right = this.camX + this.w + 10;
+    const bottom = this.h - this.groundY - this.camY + 10;
+    const corners = [left, ...course.path.map(([x]) => x).filter((x) => x > left && x < right), right];
+    const band = (colour: string, top: number, depth?: number) => {
+      ctx.fillStyle = colour;
       ctx.beginPath();
-      ctx.arc(i * 46, 2, 25 + rough(i) * 15, Math.PI, 0);
+      corners.forEach((x) => ctx.lineTo(x, floorAt(course, x) + top));
+      if (depth === undefined) { ctx.lineTo(right, bottom); ctx.lineTo(left, bottom); }
+      else [...corners].reverse().forEach((x) => ctx.lineTo(x, floorAt(course, x) + top + depth));
+      ctx.fill();
+    };
+    ctx.fillStyle = look.hedge;
+    for (let i = Math.floor(left / 46) - 1; i * 46 < right + 46; i++) {
+      ctx.beginPath();
+      ctx.arc(i * 46, floorAt(course, i * 46) + 2, 25 + rough(i) * 15, Math.PI, 0);
       ctx.fill();
     }
-    ctx.fillStyle = '#79b661';
-    ctx.fillRect(left, -3, width, deep);
-    ctx.fillStyle = '#efd9b4';
-    ctx.fillRect(left, 5, width, 30);
-    ctx.fillStyle = '#dcc093';
-    ctx.fillRect(left, 31, width, 4);
-    for (let i = Math.floor(left / 37); i * 37 < left + width; i++) {
-      ctx.fillStyle = '#5f9e4b';
-      ctx.fillRect(i * 37 + rough(i) * 20, -7, 2, 6);
-      ctx.fillRect(i * 37 + rough(i) * 20 + 4, -5, 2, 4);
-      ctx.fillStyle = i % 3 ? '#f9b9cf' : '#fff0f5';
+    band(look.grass, -3);
+    band(look.path, 5, 30);
+    band(look.edge, 31, 4);
+    for (let i = Math.floor(left / 37); i * 37 < right; i++) {
+      const x = i * 37 + rough(i) * 20;
+      const y = floorAt(course, x);
+      ctx.fillStyle = look.blade;
+      ctx.fillRect(x, y - 7, 2, 6);
+      ctx.fillRect(x + 4, y - 5, 2, 4);
+      ctx.fillStyle = i % 3 ? look.blossom[1] : look.blossom[3];
       ctx.beginPath();
-      ctx.ellipse(i * 37 + rough(i + 9) * 37, 10 + rough(i + 5) * 44, 3.6, 2, rough(i) * 3, 0, TAU);
+      ctx.ellipse(x, y + 10 + rough(i + 5) * 44, 3.6, 2, rough(i) * 3, 0, TAU);
       ctx.fill();
+    }
+    // Stone steps wherever the path climbs
+    ctx.lineWidth = 1.5;
+    for (let i = Math.floor(left / 30); i * 30 < right; i++) {
+      const y = floorAt(course, i * 30 + 15);
+      if (Math.abs(floorAt(course, i * 30) - floorAt(course, i * 30 + 30)) < 1) continue;
+      ctx.fillStyle = i % 2 ? '#9ea1bd' : '#aaadc8';
+      ctx.strokeStyle = '#62658c';
+      ctx.beginPath();
+      ctx.roundRect(i * 30, y, 31, 40, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#cbcde0';
+      ctx.fillRect(i * 30 + 2, y + 1, 27, 4);
     }
   }
 
-  private drawPuddle(x: number, w: number, time: number) {
-    const { ctx } = this;
+  private drawPuddle(x: number, w: number, river: boolean, time: number) {
+    const { ctx, look } = this;
+    const top = floorAt(this.course, x);
+    const depth = river ? this.h - this.groundY - this.camY - top + 10 : 30;
+    const round = river ? 10 : 20;
     ctx.save();
-    ctx.fillStyle = '#4f93bd';
+    ctx.translate(x, top);
+    ctx.fillStyle = look.deep;
     ctx.beginPath();
-    ctx.roundRect(x - 3, 0, w + 6, 30, [5, 5, 22, 22]);
+    ctx.roundRect(-3, 0, w + 6, depth, [5, 5, round, round]);
     ctx.fill();
     ctx.clip();
-    ctx.fillStyle = '#86c9e8';
+    ctx.fillStyle = look.water;
     ctx.beginPath();
-    ctx.roundRect(x, 4, w, 28, [4, 4, 20, 20]);
+    ctx.roundRect(0, 4, w, depth - 2, [4, 4, round, round]);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let i = 0; i * 56 < w; i++) {
-      const rx = x + 24 + i * 56 + Math.sin(time * 0.0015 + i) * 7;
-      ctx.moveTo(rx, 11 + (i % 2) * 8);
-      ctx.lineTo(rx + 20, 11 + (i % 2) * 8);
+    for (let row = 0; row * 34 < depth; row++) {
+      for (let i = 0; i * 56 < w; i++) {
+        const rx = 14 + i * 56 + (row % 2) * 25 + Math.sin(time * 0.0015 + i + row) * 7;
+        const ry = 11 + row * 34 + (i % 2) * 8;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx + 20, ry);
+      }
     }
     ctx.stroke();
     ctx.restore();
   }
 
+  private drawFooting(stand: Stand, x: number, y: number, time: number) {
+    const { ctx } = this;
+    const { w, kind } = stand;
+    if (!kind) return this.drawStand(x, y, w, floorAt(this.course, x));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineWidth = 2;
+    if (kind === 'stone') {
+      ctx.fillStyle = '#8d8a93';
+      ctx.strokeStyle = '#5c5763';
+      ctx.beginPath();
+      ctx.roundRect(0, 0, w, 32, [10, 10, 16, 16]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#c3bfc6';
+      ctx.beginPath();
+      ctx.roundRect(5, 2, w - 10, 8, 5);
+      ctx.fill();
+    } else if (kind === 'boat') {
+      ctx.fillStyle = '#9a6442';
+      ctx.strokeStyle = '#573426';
+      ctx.beginPath();
+      ctx.moveTo(-14, -9);
+      ctx.quadraticCurveTo(0, 0, 12, 0);
+      ctx.lineTo(w - 12, 0);
+      ctx.quadraticCurveTo(w, 0, w + 14, -9);
+      ctx.quadraticCurveTo(w + 2, 28, w - 22, 29);
+      ctx.lineTo(22, 29);
+      ctx.quadraticCurveTo(-2, 28, -14, -9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d3a06d';
+      ctx.fillRect(10, 1, w - 20, 5);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(6, 25 + Math.sin(time * 0.004) * 1.5);
+      ctx.lineTo(w - 6, 25 + Math.sin(time * 0.004 + 1) * 1.5);
+      ctx.stroke();
+    } else {
+      // A paper lamp afloat under a flat wooden lid
+      const glow = ctx.createRadialGradient(w / 2, 24, 6, w / 2, 24, 74);
+      glow.addColorStop(0, 'rgba(255, 220, 130, 0.7)');
+      glow.addColorStop(1, 'rgba(255, 220, 130, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(w / 2 - 80, -56, 160, 160);
+      ctx.strokeStyle = '#5b3b36';
+      ctx.fillStyle = '#ffe3a0';
+      ctx.beginPath();
+      ctx.roundRect(12, 6, w - 24, 34, [2, 2, 12, 12]);
+      ctx.fill();
+      ctx.stroke();
+      drawBlossom(ctx, w / 2, 24, 11);
+      ctx.fillStyle = '#a8584a';
+      ctx.beginPath();
+      ctx.roundRect(0, 0, w, 9, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#e0526e';
+      ctx.beginPath();
+      ctx.moveTo(w / 2, 41);
+      ctx.lineTo(w / 2 + Math.sin(time * 0.003) * 3, 56);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** The dark of the night, pushed back by the robot, the lit lanterns and the lamps. */
+  private drawDark(walk: Walk) {
+    const { ctx, dark, course } = this;
+    const coarse = 8;
+    const w = Math.ceil(this.w / coarse);
+    const h = Math.ceil(this.h / coarse);
+    if (dark.width !== w || dark.height !== h) { dark.width = w; dark.height = h; }
+    const shade = dark.getContext('2d')!;
+    shade.setTransform(1, 0, 0, 1, 0, 0);
+    shade.globalCompositeOperation = 'copy';
+    shade.fillStyle = 'rgba(14, 14, 52, 0.58)';
+    shade.fillRect(0, 0, w, h);
+    shade.globalCompositeOperation = 'destination-out';
+    const light = (x: number, y: number, reach: number) => {
+      const cx = (x - this.camX) / coarse;
+      const cy = (y + this.groundY + this.camY) / coarse;
+      const r = reach / coarse;
+      if (cx < -r || cx > w + r) return;
+      const glow = shade.createRadialGradient(cx, cy, 0, cx, cy, r);
+      glow.addColorStop(0, '#000');
+      glow.addColorStop(0.45, 'rgba(0, 0, 0, 0.85)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      shade.fillStyle = glow;
+      shade.fillRect(cx - r, cy - r, r * 2, r * 2);
+    };
+    light(walk.x, walk.y - 30, 270);
+    course.lanterns.forEach((x, i) => { if (i <= walk.lantern) light(x - 32, floorAt(course, x) - 50, 420); });
+    course.stands.forEach((stand) => {
+      if (stand.kind !== 'lamp') return;
+      const at = standAt(stand, walk.steps);
+      light(at.x + stand.w / 2, at.y + 20, 150);
+    });
+    light(course.goal + 200, floorAt(course, course.goal) - 90, 460);
+    ctx.drawImage(dark, this.camX, -this.groundY - this.camY, w * coarse, h * coarse);
+  }
+
   /** A wooden flower-viewing stand under a red cloth, with a cherry bough in a bamboo vase. */
-  private drawStand(x: number, y: number, w: number) {
+  private drawStand(x: number, y: number, w: number, floor: number) {
     const { ctx } = this;
     const posts = [x + 16, x + w - 16];
     ctx.lineCap = 'round';
     for (const [colour, extra] of [['#5b3b36', 3], ['#b98a63', 0]] as const) {
       ctx.strokeStyle = colour;
       ctx.beginPath();
-      for (let top = y + 30; top < -24; top += 62) {
-        const bottom = Math.min(top + 52, -6);
+      for (let top = y + 30; top < floor - 24; top += 62) {
+        const bottom = Math.min(top + 52, floor - 6);
         ctx.moveTo(posts[0], top); ctx.lineTo(posts[1], bottom);
         ctx.moveTo(posts[1], top); ctx.lineTo(posts[0], bottom);
       }
       ctx.lineWidth = 4 + extra;
       ctx.stroke();
       ctx.beginPath();
-      for (const post of posts) { ctx.moveTo(post, y + 10); ctx.lineTo(post, 2); }
+      for (const post of posts) { ctx.moveTo(post, y + 10); ctx.lineTo(post, floor + 2); }
       ctx.lineWidth = 9 + extra;
       ctx.stroke();
     }
@@ -370,8 +548,11 @@ export class WalkView {
 
   private drawWalker(walk: Walk, time: number) {
     const { ctx } = this;
-    const under = COURSE.stands.find((b) => walk.y <= b.y && walk.x > b.x && walk.x < b.x + b.w);
-    const floor = under ? under.y : 0;
+    const tops = this.course.stands
+      .map((stand) => ({ ...standAt(stand, walk.steps), w: stand.w }))
+      .filter((top) => walk.y <= top.y + 1 && walk.x > top.x && walk.x < top.x + top.w)
+      .map((top) => top.y);
+    const floor = Math.min(floorAt(this.course, walk.x), ...tops);
     const shade = Math.max(0.4, 1 - (floor - walk.y) / 180);
     ctx.fillStyle = 'rgba(65, 38, 52, 0.24)';
     ctx.beginPath();
@@ -393,7 +574,7 @@ export class WalkView {
     ctx.rotate(walk.hurt ? Math.sin(time * 0.02) * 0.1 : walk.vx * 0.014);
     ctx.scale(walk.facing, 1);
     drawRobot(ctx, {
-      skin: SKINS[0], time, walk: this.phase, moving, airborne: !walk.grounded, vy: walk.vy, idleMs: this.still,
+      skin: SKINS[0], night: this.course.id === 'NIGHT', time, walk: this.phase, moving, airborne: !walk.grounded, vy: walk.vy, idleMs: this.still,
       mood: walk.hurt ? 'HURT' : walk.done ? 'HAPPY' : 'NORMAL', fill: Math.min(1, walk.petals / 60),
     });
     ctx.restore();
@@ -401,7 +582,7 @@ export class WalkView {
 
   private drawParty(time: number) {
     const { ctx } = this;
-    const x = COURSE.goal;
+    const x = 0;
     // The great tree over the party
     ctx.fillStyle = '#8a5d50';
     ctx.beginPath();
@@ -421,9 +602,9 @@ export class WalkView {
     ctx.beginPath();
     ctx.moveTo(x + 50, 18); ctx.lineTo(x + 358, 18);
     ctx.stroke();
-    PARTY.forEach(([id, at], i) => {
+    this.look.party.forEach((id, i) => {
       ctx.save();
-      ctx.translate(x + at, 8 - Math.abs(Math.sin(time * 0.004 + i)) * 4);
+      ctx.translate(x + SEATS[i], 8 - Math.abs(Math.sin(time * 0.004 + i)) * 4);
       drawVisitor(ctx, id, time + i * 300);
       ctx.restore();
     });
@@ -452,7 +633,8 @@ export class WalkView {
     ctx.lineWidth = strong ? 3 : 2;
     for (let i = 0; i < (strong ? 13 : 6); i++) {
       const speed = (strong ? 0.75 : 0.3) * (0.8 + rough(i) * 0.5);
-      const x = this.w + 90 - ((time * speed + rough(i + 40) * 1400) % (this.w + 190));
+      const gone = (time * speed + rough(i + 40) * 1400) % (this.w + 190);
+      const x = windWay(walk) < 0 ? this.w + 90 - gone : gone - 90;
       const y = this.groundY * (0.25 + rough(i + 7) * 0.7);
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -470,10 +652,11 @@ export class WalkView {
   /** Points at an acorn that is rolling in from beyond the right edge. */
   private drawWarning(walk: Walk, time: number) {
     const edge = this.camX + this.w;
-    if (!walk.acorns.some((acorn) => acorn.x > edge && acorn.x < edge + 420)) return;
+    const acorn = walk.acorns.find(({ x }) => x > edge && x < edge + 420);
+    if (!acorn) return;
     const { ctx } = this;
     ctx.save();
-    ctx.translate(this.w - 30 + Math.sin(time * 0.012) * 4, this.groundY + this.camY - 24);
+    ctx.translate(this.w - 30 + Math.sin(time * 0.012) * 4, Math.max(120, Math.min(this.groundY, this.groundY + this.camY + floorAt(this.course, acorn.x)) - 24));
     ctx.fillStyle = '#e8503a';
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 3;

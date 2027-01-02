@@ -1,7 +1,8 @@
 // お花見さんぽ（試作）: the page around the walk. It never touches the saved game.
 import { audioManager } from '../game/audio';
 import { WalkView } from './view';
-import { BIG_TOTAL, COURSE, PETAL_TOTAL, newWalk, stepWalk, windAt, type WalkEvent, type WalkInput } from './world';
+import { COURSES, bigTotal, petalTotal } from './courses';
+import { type Course, newWalk, stepWalk, windAt, windWay, type WalkEvent, type WalkInput } from './world';
 import './walk.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -9,7 +10,9 @@ const STEP_MS = 1000 / 60;
 const view = new WalkView($<HTMLCanvasElement>('stage'));
 const pad = $('pad');
 const card = $('card');
-let walk = newWalk();
+let walk = newWalk(COURSES[0]);
+/** Quickest walks while this page is open; the trial keeps nothing. */
+const best = new Map<Course, number>();
 let state: 'ready' | 'walking' | 'paused' | 'done' = 'ready';
 let muted = false;
 let chain = 0;
@@ -55,18 +58,60 @@ for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
 }
 addEventListener('contextmenu', (event) => event.preventDefault());
 
-function show(title: string, lines: string[], button: string, second = '') {
+type Act = [label: string, run: () => void];
+function show(title: string, lines: string[], go: Act | null, again: Act | null = null) {
   $('card-title').textContent = title;
   $('card-text').replaceChildren(...lines.map((line) => Object.assign(document.createElement('p'), { textContent: line })));
-  $('go').textContent = button;
-  $('again').textContent = second;
-  $('again').hidden = !second;
+  for (const [id, act] of [['go', go], ['again', again]] as const) {
+    $(id).hidden = !act;
+    $(id).textContent = act?.[0] ?? '';
+    $(id).onclick = act?.[1] ?? null;
+  }
+  $('pick').hidden = !go;
+  $('courses').hidden = !!go;
   card.hidden = false;
-  $('go').focus();
+  (go ? $('go') : $('courses').querySelector('button'))?.focus();
 }
 
-function begin(fresh: boolean) {
-  if (fresh) { walk = newWalk(); view.reset(); chain = 0; }
+function choose() {
+  state = 'ready';
+  audioManager.stopBGM();
+  $('courses').replaceChildren(...COURSES.map((course) => {
+    const button = document.createElement('button');
+    const time = best.get(course);
+    button.type = 'button';
+    button.dataset.course = course.id;
+    button.append(
+      Object.assign(document.createElement('b'), { textContent: course.name }),
+      Object.assign(document.createElement('small'), { textContent: time ? `ゴール！ ${clock(time)}` : course.level }),
+    );
+    button.onclick = () => set(course);
+    return button;
+  }));
+  show('お花見さんぽ', [
+    '水たまりと どんぐりは、ジャンプでよけてね。失敗しても 花びらは へらないよ。',
+    matchMedia('(pointer: coarse)').matches
+      ? '空中で もう一度押すと 2段ジャンプ！'
+      : '← → で歩く、Space でジャンプ（2回で 2段ジャンプ）、Shift でダッシュ、P でひとやすみ。',
+  ], null);
+}
+
+function set(course: Course) {
+  walk = newWalk(course);
+  view.open(course);
+  chain = 0;
+  lastPetal = 0;
+  begin();
+  say(HINTS[course.id]);
+}
+
+const HINTS: Record<Course['id'], string> = {
+  MORNING: 'お花見会場を めざそう！',
+  DUSK: '小舟と 飛び石で 川をわたろう！',
+  NIGHT: '石灯籠の 明かりを たどろう！',
+};
+
+function begin() {
   letGo();
   card.hidden = true;
   state = 'walking';
@@ -80,12 +125,11 @@ function togglePause() {
     state = 'paused';
     letGo();
     audioManager.pauseBGM();
-    show('ひとやすみ', ['じゅんびができたら、続きから歩こう。'], '続ける', '最初から');
-  } else if (state === 'paused') begin(false);
+    show('ひとやすみ', ['じゅんびができたら、続きから歩こう。'], ['続ける', begin], ['最初から', () => set(walk.course)]);
+  } else if (state === 'paused') begin();
 }
 
-$('go').onclick = () => begin(state !== 'paused');
-$('again').onclick = () => begin(true);
+$('pick').onclick = choose;
 $('pause').onclick = togglePause;
 $('sound').onclick = () => {
   muted = !muted;
@@ -133,32 +177,39 @@ function say(text: string) {
 
 function finish() {
   state = 'done';
+  const { course } = walk;
+  best.set(course, Math.min(walk.steps, best.get(course) ?? Infinity));
+  const next = COURSES[COURSES.indexOf(course) + 1];
+  const repeat: Act = ['もう一度 歩く', () => set(course)];
   letGo();
   audioManager.stopBGM();
   audioManager.playFeverStart();
   window.setTimeout(() => {
     if (state !== 'done') return;
     show('お花見会場に ついたよ！', [
-      `花びら ${walk.petals} / ${PETAL_TOTAL}枚`,
-      `大きな桜 ${walk.bigs} / ${BIG_TOTAL}こ`,
+      `花びら ${walk.petals} / ${petalTotal(course)}枚`,
+      `大きな桜 ${walk.bigs} / ${bigTotal(course)}こ`,
       `かかった時間 ${clock(walk.steps)}`,
       walk.stumbles ? `やり直し ${walk.stumbles}回` : 'やり直しなしで 歩けたよ！',
-    ], 'もう一度 歩く');
+    ], next ? ['次のコースへ', () => set(next)] : repeat, next ? repeat : null);
   }, 1300);
 }
 
 function hud() {
   $('petals').textContent = `花びら ${walk.petals}`;
-  $('bigs').textContent = `大きな桜 ${walk.bigs}/${BIG_TOTAL}`;
-  $('way').style.width = `${Math.min(100, (walk.x / COURSE.goal) * 100)}%`;
+  $('bigs').textContent = `大きな桜 ${walk.bigs}/${bigTotal(walk.course)}`;
+  $('way').style.width = `${Math.min(100, (walk.x / walk.course.goal) * 100)}%`;
   const wind = windAt(walk);
   $('wind').hidden = state !== 'walking' || (wind !== 'warn' && wind !== 'blow');
-  $('wind').textContent = wind === 'warn' ? '風がくるよ！' : '向かい風！';
+  $('wind').textContent = windWay(walk) > 0
+    ? (wind === 'warn' ? '追い風がくるよ！' : '追い風！ 遠くへ とべるよ！')
+    : (wind === 'warn' ? '向かい風がくるよ！' : '向かい風！');
 }
 
 function resize() {
   view.resize(innerWidth, innerHeight, pad.offsetHeight);
 }
+view.open(COURSES[0]);
 addEventListener('resize', resize);
 resize();
 
@@ -183,10 +234,4 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-show('お花見さんぽ', [
-  '桜並木を歩いて、お花見会場をめざそう。',
-  '水たまりと どんぐりは、ジャンプでよけてね。失敗しても 花びらは へらないよ。',
-  matchMedia('(pointer: coarse)').matches
-    ? '下のボタンで歩く・ジャンプ・ダッシュ。空中でもう一度押すと 2段ジャンプ！'
-    : '← → で歩く、Space でジャンプ（空中でもう一度押すと 2段ジャンプ）、Shift でダッシュ、P でひとやすみ。',
-], 'さんぽに出かける');
+choose();

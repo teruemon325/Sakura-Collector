@@ -1,9 +1,31 @@
 // お花見さんぽ（試作）: the rules of the walk, free of drawing and sound so tests can play it.
-// Distances are pixels, one step is 1/60 s. The path is y = 0 and up is negative.
+// Distances are pixels, one step is 1/60 s. The path starts at y = 0 and up is negative.
 
-/** A flower-viewing stand: jump up through it, land on its cloth. */
-export interface Stand { x: number; y: number; w: number }
+/** Something to stand on: jump up through it, land on top. With `dx` or `dy` it sways around its place. */
+export interface Stand {
+  x: number; y: number; w: number;
+  kind?: 'stone' | 'boat' | 'lamp';
+  dx?: number; dy?: number; period?: number;
+}
 export interface Petal { x: number; y: number; big?: boolean }
+/** `push` is how hard a gust blows, to the left when negative. */
+export interface Wind { from: number; to: number; push: number }
+export interface Course {
+  id: 'MORNING' | 'DUSK' | 'NIGHT';
+  name: string;
+  level: string;
+  goal: number;
+  /** Corners of the path as [x, y]; straight between them. */
+  path: [number, number][];
+  /** Water on the path: stepping in sends the robot back to its lantern. */
+  puddles: { x: number; w: number; river?: boolean }[];
+  stands: Stand[];
+  lanterns: number[];
+  /** Acorns roll left from `x` and stop at `to`. */
+  hills: { x: number; to: number; every: number }[];
+  winds: Wind[];
+  petals: Petal[];
+}
 export interface Acorn { x: number; spin: number }
 
 export const WALK_SPEED = 3.5;
@@ -17,59 +39,37 @@ const DASH_REST = 51;
 const GRACE = 7;
 const HURT_STEPS = 50;
 
-const line = (x: number, y: number, n: number, gap = 42): Petal[] =>
-  Array.from({ length: n }, (_, i) => ({ x: x + i * gap, y }));
-const arc = (x: number, w: number, top: number, n = 7, base = 35): Petal[] =>
-  Array.from({ length: n }, (_, i) => {
-    const t = i / (n - 1);
-    return { x: x + t * w, y: -base - top * 4 * t * (1 - t) };
-  });
-
-export const COURSE = {
-  goal: 10900,
-  /** Puddles on the path: stepping in one sends the robot back to its lantern. */
-  puddles: [
-    { x: 950, w: 80 }, { x: 2620, w: 120 },
-    { x: 5640, w: 90 }, { x: 6230, w: 110 },
-    { x: 7300, w: 640 },
-    { x: 9280, w: 110 }, { x: 9620, w: 150 },
-  ],
-  stands: [
-    { x: 1180, y: -95, w: 170 },
-    { x: 1700, y: -90, w: 170 }, { x: 1950, y: -180, w: 180 }, { x: 2210, y: -110, w: 170 },
-    { x: 4250, y: -100, w: 190 },
-    { x: 7270, y: -70, w: 130 }, { x: 7480, y: -120, w: 140 }, { x: 7710, y: -80, w: 130 },
-    { x: 8500, y: -100, w: 160 }, { x: 8730, y: -195, w: 190 },
-  ] as Stand[],
-  lanterns: [120, 1480, 3150, 5000, 6900, 8250, 9950],
-  /** Acorns roll left from `x` and stop at `to`. */
-  hills: [{ x: 4850, to: 3330, every: 190 }, { x: 10780, to: 10130, every: 170 }],
-  winds: [{ from: 5200, to: 6750 }],
-  petals: [
-    ...line(300, -35, 6), ...arc(630, 180, 80), ...arc(890, 200, 90), ...line(1200, -130, 4),
-    ...line(1720, -125, 4), ...line(1975, -215, 4), ...line(2230, -145, 4), ...arc(2570, 220, 95), ...line(2880, -35, 5),
-    ...line(3330, -35, 6), ...arc(3680, 180, 85), ...line(4265, -135, 5), ...line(4560, -35, 5),
-    ...line(5110, -35, 5), ...arc(5585, 200, 90), ...line(5880, -35, 6), ...arc(6180, 210, 95), ...line(6520, -35, 6),
-    ...line(7020, -35, 4), ...line(7300, -105, 3), ...line(7505, -155, 3), ...line(7732, -115, 3), ...line(7990, -35, 5),
-    ...line(8520, -135, 4), ...line(8760, -230, 4), ...line(9020, -35, 4), ...arc(9230, 210, 95), ...arc(9580, 230, 105),
-    ...line(10130, -35, 5), ...arc(10380, 180, 85), ...line(10620, -35, 5),
-    { x: 2040, y: -345, big: true }, { x: 7550, y: -300, big: true }, { x: 8825, y: -370, big: true },
-  ] as Petal[],
-};
-export const PETAL_TOTAL = COURSE.petals.filter((petal) => !petal.big).length;
-export const BIG_TOTAL = COURSE.petals.length - PETAL_TOTAL;
-
 /** One round of the wind: calm, a rustle as a warning, then a gust pushing back. */
-export const WIND = { calm: 130, warn: 50, blow: 85, push: 1.9 };
+export const WIND = { calm: 130, warn: 50, blow: 85 };
+
+/** Height of the path at `x`. */
+export function floorAt({ path }: Pick<Course, 'path'>, x: number): number {
+  const next = path.findIndex((corner) => corner[0] > x);
+  if (next === 0) return path[0][1];
+  if (next < 0) return path[path.length - 1][1];
+  const [x0, y0] = path[next - 1];
+  const [x1, y1] = path[next];
+  return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+}
+
+/** Where a stand is at a given step. */
+export function standAt(stand: Stand, steps: number) {
+  if (!stand.period) return { x: stand.x, y: stand.y };
+  const sway = Math.sin((steps / stand.period) * Math.PI * 2);
+  return { x: stand.x + sway * (stand.dx ?? 0), y: stand.y + sway * (stand.dy ?? 0) };
+}
 
 export interface WalkInput { left?: boolean; right?: boolean; jump?: boolean; dash?: boolean }
 export type WalkEvent = 'jump' | 'double' | 'dash' | 'land' | 'petal' | 'big' | 'lantern' | 'splash' | 'bump' | 'return' | 'warn' | 'goal';
 
 export interface Walk {
+  course: Course;
   steps: number;
   x: number; y: number; vx: number; vy: number;
   facing: 1 | -1;
   grounded: boolean;
+  /** Index of the stand underfoot, or -1. */
+  on: number;
   jumps: number;
   sinceGround: number;
   jumpAsked: number;
@@ -87,16 +87,19 @@ export interface Walk {
   events: WalkEvent[];
 }
 
-export const newWalk = (): Walk => ({
-  steps: 0, x: COURSE.lanterns[0], y: 0, vx: 0, vy: 0, facing: 1,
-  grounded: true, jumps: 2, sinceGround: 0, jumpAsked: 99, held: { jump: false, dash: false },
+export const newWalk = (course: Course): Walk => ({
+  course, steps: 0, x: course.lanterns[0], y: floorAt(course, course.lanterns[0]), vx: 0, vy: 0, facing: 1,
+  grounded: true, on: -1, jumps: 2, sinceGround: 0, jumpAsked: 99, held: { jump: false, dash: false },
   dashLeft: 0, dashRest: 0, hurt: 0, stumbles: 0, lantern: 0,
-  got: COURSE.petals.map(() => false), petals: 0, bigs: 0,
-  acorns: [], hillClock: COURSE.hills.map(() => 0), windClock: 0, done: false, events: [],
+  got: course.petals.map(() => false), petals: 0, bigs: 0,
+  acorns: [], hillClock: course.hills.map(() => 0), windClock: 0, done: false, events: [],
 });
 
+const windHere = (walk: Walk) => walk.course.winds.find((wind) => walk.x > wind.from && walk.x < wind.to);
+/** Which way the wind blows here: 1 helps along, -1 holds back. */
+export const windWay = (walk: Walk) => Math.sign(windHere(walk)?.push ?? 0);
 export const windAt = (walk: Walk): 'none' | 'calm' | 'warn' | 'blow' => {
-  if (!COURSE.winds.some((wind) => walk.x > wind.from && walk.x < wind.to)) return 'none';
+  if (!windHere(walk)) return 'none';
   const t = walk.windClock % (WIND.calm + WIND.warn + WIND.blow);
   return t < WIND.calm ? 'calm' : t < WIND.calm + WIND.warn ? 'warn' : 'blow';
 };
@@ -111,9 +114,11 @@ function stumble(walk: Walk, event: 'splash' | 'bump') {
 
 /** Back to the last lantern, keeping every petal. */
 function comeBack(walk: Walk) {
+  const { course } = walk;
+  const x = course.lanterns[walk.lantern];
   Object.assign(walk, {
-    x: COURSE.lanterns[walk.lantern], y: 0, vx: 0, vy: 0, facing: 1, grounded: true, jumps: 2, sinceGround: 0,
-    jumpAsked: 99, dashRest: 0, acorns: [], hillClock: COURSE.hills.map(() => 0), windClock: 0,
+    x, y: floorAt(course, x), on: -1, vx: 0, vy: 0, facing: 1, grounded: true, jumps: 2, sinceGround: 0,
+    jumpAsked: 99, dashRest: 0, acorns: [], hillClock: course.hills.map(() => 0), windClock: 0,
   });
   walk.events.push('return');
 }
@@ -157,26 +162,42 @@ export function stepWalk(walk: Walk, input: WalkInput) {
   walk.windClock = before === 'none' ? 0 : walk.windClock + 1;
   const wind = windAt(walk);
   if (wind === 'warn' && before !== 'warn') walk.events.push('warn');
-  walk.x = Math.max(40, walk.x + walk.vx - (wind === 'blow' ? WIND.push : 0));
+
+  // Whatever the robot stands on carries it along.
+  const { course } = walk;
+  const wasGrounded = walk.grounded;
+  const ride = wasGrounded && walk.on >= 0 ? course.stands[walk.on] : null;
+  const from = ride && standAt(ride, walk.steps - 1);
+  const to = ride && standAt(ride, walk.steps);
+  // A robot that stands still digs its heels in, so a helping wind never blows it into the water.
+  const gust = wind === 'blow' ? windHere(walk)!.push : 0;
+  const braced = gust > 0 && wasGrounded && walk.vx === 0;
+  walk.x = Math.max(40, walk.x + walk.vx + (braced ? 0 : gust) + (from && to ? to.x - from.x : 0));
 
   const was = walk.y;
-  const wasGrounded = walk.grounded;
-  walk.vy += GRAVITY;
-  walk.y += walk.vy;
+  const floor = floorAt(course, walk.x);
+  const over = (stand: Stand, x: number) => walk.x > x - ROBOT_HALF && walk.x < x + stand.w + ROBOT_HALF;
   walk.grounded = false;
-  if (walk.vy >= 0) {
-    const stand = COURSE.stands.find(
-      (b) => was <= b.y + 0.01 && walk.y >= b.y && walk.x > b.x - ROBOT_HALF && walk.x < b.x + b.w + ROBOT_HALF);
-    const floor = stand ? stand.y : walk.y >= 0 ? 0 : null;
-    if (floor !== null) {
-      if (!wasGrounded && walk.vy > 3) walk.events.push('land');
-      Object.assign(walk, { y: floor, vy: 0, grounded: true, jumps: 2 });
+  if (wasGrounded && ride && to && over(ride, to.x)) {
+    Object.assign(walk, { y: to.y, vy: 0, grounded: true });
+  } else if (wasGrounded && !ride) {
+    Object.assign(walk, { y: floor, vy: 0, grounded: true });
+  } else {
+    walk.vy += GRAVITY;
+    walk.y += walk.vy;
+    const landed = walk.vy < 0 ? -1 : course.stands.findIndex((stand) => {
+      const now = standAt(stand, walk.steps);
+      return was <= standAt(stand, walk.steps - 1).y + 0.01 && walk.y >= now.y && over(stand, now.x);
+    });
+    if (landed >= 0 || walk.y >= floor) {
+      if (walk.vy > 3) walk.events.push('land');
+      const y = landed >= 0 ? standAt(course.stands[landed], walk.steps).y : floor;
+      Object.assign(walk, { y, vy: 0, grounded: true, on: landed, jumps: 2 });
     }
   }
   walk.sinceGround = walk.grounded ? 0 : walk.sinceGround + 1;
-  if (wasGrounded && !walk.grounded && walk.vy > 0) walk.vy = GRAVITY;
 
-  COURSE.hills.forEach((hill, i) => {
+  course.hills.forEach((hill, i) => {
     if (walk.x < hill.to - 350 || walk.x > hill.x - 60) return;
     if (walk.hillClock[i]++ % hill.every === 0) walk.acorns.push({ x: hill.x, spin: 0 });
   });
@@ -184,27 +205,27 @@ export function stepWalk(walk: Walk, input: WalkInput) {
     acorn.x -= 2.6;
     acorn.spin -= 2.6 / ACORN_R;
   }
-  walk.acorns = walk.acorns.filter((acorn) => COURSE.hills.some((hill) => acorn.x <= hill.x && acorn.x > hill.to));
+  walk.acorns = walk.acorns.filter((acorn) => course.hills.some((hill) => acorn.x <= hill.x && acorn.x > hill.to));
 
-  COURSE.petals.forEach((petal, i) => {
+  course.petals.forEach((petal, i) => {
     if (walk.got[i] || Math.abs(petal.x - walk.x) > 30 || Math.abs(petal.y - (walk.y - 30)) > 38) return;
     walk.got[i] = true;
     if (petal.big) walk.bigs++;
     else walk.petals++;
     walk.events.push(petal.big ? 'big' : 'petal');
   });
-  COURSE.lanterns.forEach((x, i) => {
+  course.lanterns.forEach((x, i) => {
     if (i <= walk.lantern || walk.x < x) return;
     walk.lantern = i;
     walk.events.push('lantern');
   });
 
-  if (walk.x >= COURSE.goal && walk.grounded) {
+  if (walk.x >= course.goal && walk.grounded) {
     walk.done = true;
     walk.events.push('goal');
-  } else if (walk.grounded && walk.y === 0 && COURSE.puddles.some((p) => walk.x > p.x && walk.x < p.x + p.w)) {
+  } else if (walk.grounded && walk.on < 0 && course.puddles.some((p) => walk.x > p.x && walk.x < p.x + p.w)) {
     stumble(walk, 'splash');
-  } else if (walk.y > -ACORN_R * 1.5 && walk.acorns.some((a) => Math.abs(a.x - walk.x) < ACORN_R + ROBOT_HALF - 5)) {
+  } else if (walk.acorns.some((a) => Math.abs(a.x - walk.x) < ACORN_R + ROBOT_HALF - 5 && Math.abs(walk.y - floorAt(course, a.x)) < ACORN_R * 1.5)) {
     stumble(walk, 'bump');
   }
 }

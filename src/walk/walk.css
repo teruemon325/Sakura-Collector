@@ -28,6 +28,12 @@ button:focus-visible { outline: 3px solid #5b3bb0; outline-offset: 2px; }
 #card h1 { margin: 0 0 8px; font-size: 27px; line-height: 1.25; color: #b62a55; }
 #card p { margin: 0 0 7px; line-height: 1.55; }
 #card button { width: 100%; margin-top: 8px; font-size: 18px; min-height: 50px; }
+#courses { display: grid; gap: 8px; margin-top: 12px; }
+#card #courses button { margin: 0; padding: 6px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #fff; border: 0; }
+#courses small { font-size: 14px; }
+[data-course='MORNING'] { background: #b93865; }
+[data-course='DUSK'] { background: #a84e22; }
+[data-course='NIGHT'] { background: #3d4590; }
 #go { background: #d63d6c; border-color: #d63d6c; color: #fff; }
 #card .trial { margin: 14px 0 0; font-size: 14px; color: #735a72; }
 @media (pointer: fine) { #pad { display: none; } }
@@ -35,5 +41,9 @@ button:focus-visible { outline: 3px solid #5b3bb0; outline-offset: 2px; }
 @media (max-height: 420px) {
   #pad { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
   #pad button { width: 64px; height: 60px; } #pad .leap { width: 74px; height: 74px; }
+  #courses { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #card #courses button { flex-direction: column; gap: 0; padding: 4px; font-size: 16px; line-height: 1.35; }
+  #acts { display: flex; gap: 8px; }
+  #card .trial { margin-top: 10px; }
   #card section { width: min(600px, 100%); padding: 12px 20px; } #card h1 { font-size: 22px; margin-bottom: 4px; } #card p { margin-bottom: 3px; font-size: 15px; line-height: 1.4; }
 }
