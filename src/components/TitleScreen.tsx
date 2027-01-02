@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BookOpen, Check, Crown, Gamepad2, Hand, Infinity as InfinityIcon, Play,
+  BookOpen, Check, Crown, Footprints, Gamepad2, Hand, Infinity as InfinityIcon, Play,
   Medal, Smartphone, Store, TreeDeciduous, Trophy, UserRound, Volume2, VolumeX, Wind, X,
 } from 'lucide-react';
 import { ControlMode, GameMode, MODE_META, SaveData, SkinId } from '../game/types';
@@ -19,6 +19,8 @@ import { CURRENT, releaseDay, RELEASES } from '../game/version';
 import garden from '../assets/images/garden.webp';
 import portrait from '../assets/images/garden-tall.webp';
 import logo from '../assets/images/title.webp';
+import { COURSES } from '../walk/courses';
+import { finished } from '../walk/log';
 import './title.css';
 
 const modes = [
@@ -60,6 +62,9 @@ interface TitleProps {
   onMute: () => void;
   onVibration: () => void;
   onStart: () => void;
+  /** お花見さんぽ is chosen instead of a mode. */
+  walkChosen: boolean;
+  onWalk: () => void;
 }
 
 export function Blossom({ size = 24 }: { size?: number }) {
@@ -74,9 +79,9 @@ export function Blossom({ size = 24 }: { size?: number }) {
   </svg>;
 }
 
-type MenuActions = Pick<TitleProps, 'userId' | 'onUser' | 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onInk' | 'onDye' | 'onJuice' | 'onControls' | 'onVibration'>;
+type MenuActions = Pick<TitleProps, 'userId' | 'onUser' | 'save' | 'startTab' | 'onSkin' | 'onCare' | 'onResearch' | 'onGraft' | 'onDecor' | 'onAccessory' | 'onInk' | 'onDye' | 'onJuice' | 'onControls' | 'onVibration' | 'walkChosen'>;
 
-function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onInk, onDye, onJuice, onControls, onVibration, onPanel }: MenuActions & {
+function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, onCare, onResearch, onGraft, onDecor, onAccessory, onInk, onDye, onJuice, onControls, onVibration, walkChosen, onPanel }: MenuActions & {
   panel: Panel;
   onPanel: (panel: Panel) => void;
   onClose: () => void;
@@ -101,9 +106,16 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
         <div className="menu-content">
           <ErrorBoundary key={panel} fallback={<p role="alert">ごめんね、ここはうまく表示できませんでした。閉じれば、ゲームはそのまま遊べるよ。</p>}>
           {panel === 'guide' && <>
-            <h3>{MODE_META[save.selectedMode].label}</h3>
-            <p>{MODE_META[save.selectedMode].summary}</p>
-            <ItemGuideList mode={save.selectedMode} />
+            {walkChosen ? <>
+              <h3>お花見さんぽ</h3>
+              <p>桜並木を右へ歩いて、お花見会場をめざすモード。水たまりと どんぐりは、ジャンプでよけよう。</p>
+              <p>失敗しても 花びらは へらず、最後に通った石灯籠から やり直せるよ。高い所の「大きな桜」は、コースに3こずつ。</p>
+              <p>さんぽの操作は いつもボタン。拾った花びらは、そのまま手持ちに ふえるよ。</p>
+            </> : <>
+              <h3>{MODE_META[save.selectedMode].label}</h3>
+              <p>{MODE_META[save.selectedMode].summary}</p>
+              <ItemGuideList mode={save.selectedMode} />
+            </>}
             <h3 className="mt-4">操作スタイル</h3>
             <div className="control-options">
               <button aria-pressed={save.controlMode === 'BUTTONS'} onClick={() => onControls('BUTTONS')}><Gamepad2 size={18} />ボタン</button>
@@ -141,13 +153,14 @@ function GardenMenu({ panel, userId, onUser, save, startTab, onClose, onSkin, on
   );
 }
 
-export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...actions }: TitleProps) {
+export function TitleScreen({ save, startPanel, onMode, onMute, onStart, onWalk, ...actions }: TitleProps) {
   const [panel, setPanel] = useState<Panel | null>(() => startPanel ?? (needsWelcome() ? 'welcome' : null));
   const openPanel = (next: Panel | null) => {
     if (panel === 'welcome') finishWelcome();
     setPanel(next);
   };
   const mode = save.selectedMode;
+  const { walkChosen } = actions;
   const { title } = getPlayerTitle(save.highScores);
   // Sits on the mode card; short landscape screens show the copy in the top bar instead.
   const userName = listUsers().find(({ id }) => id === actions.userId)?.name ?? 'ゲスト';
@@ -178,7 +191,9 @@ export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...acti
       <header className="garden-bar">
         <div className="counters">
           <span><Blossom /><small>花びら</small>{save.totalPetals.toLocaleString('ja-JP')}<small>枚</small></span>
-          <span><Crown size={22} fill="#ffcf45" stroke="#c77b21" /><small>ベスト</small>{save.highScores[mode].toLocaleString('ja-JP')}<small>pt</small></span>
+          <span><Crown size={22} fill="#ffcf45" stroke="#c77b21" />{walkChosen
+            ? <><small>ゴール</small>{COURSES.filter((course) => finished(save.walk, course)).length}<small>/ {COURSES.length}コース</small></>
+            : <><small>ベスト</small>{save.highScores[mode].toLocaleString('ja-JP')}<small>pt</small></>}</span>
           {titleBadge}
         </div>
         <button className="sound" onClick={onMute} aria-label={save.isMuted ? '音をオンにする' : 'ミュートにする'}>
@@ -195,16 +210,20 @@ export function TitleScreen({ save, startPanel, onMode, onMute, onStart, ...acti
             {titleBadge}
             <div role="group" aria-label="ゲームモード">
               {modes.map(({ id, icon: Icon }) => (
-                <button key={id} className={`mode mode-${id}`} aria-pressed={id === mode} onClick={() => onMode(id)}>
+                <button key={id} className={`mode mode-${id}`} aria-pressed={!walkChosen && id === mode} onClick={() => onMode(id)}>
                   <Icon size={26} />
                   {id === 'STORM' ? '桜嵐' : MODE_META[id].label}
-                  {id === mode && <span><Check size={13} strokeWidth={4} /></span>}
+                  {!walkChosen && id === mode && <span><Check size={13} strokeWidth={4} /></span>}
                 </button>
               ))}
+              <button className="mode mode-WALK" aria-pressed={walkChosen} onClick={onWalk} aria-label="お花見さんぽ">
+                <Footprints size={26} />さんぽ
+                {walkChosen && <span><Check size={13} strokeWidth={4} /></span>}
+              </button>
             </div>
-            <p aria-live="polite">{modes.find(m => m.id === mode)?.hint}</p>
+            <p aria-live="polite">{walkChosen ? '桜並木を歩いて、お花見会場をめざそう！' : modes.find(m => m.id === mode)?.hint}</p>
           </div>
-          <button className="start-button" onClick={onStart} aria-label={`${MODE_META[mode].label}でスタート`}>
+          <button className="start-button" onClick={onStart} aria-label={`${walkChosen ? 'お花見さんぽ' : MODE_META[mode].label}でスタート`}>
             <Play fill="currentColor" size={25} />スタート
           </button>
           <nav aria-label="メニュー">

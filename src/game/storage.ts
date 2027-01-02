@@ -4,6 +4,7 @@ import { emptyVisitorLog, readVisitorLog, VisitResult, welcomeVisitor } from './
 import { GameMode, RankEntry, SaveData, SkinId, SKINS } from './types';
 import { count, intact, list, record } from './read';
 import { backupKey, currentUserId, saveKey, userExists } from './users';
+import { readWalkLog } from '../walk/log';
 
 const DEFAULT_SAVE: SaveData = {
   highScores: {
@@ -25,6 +26,7 @@ const DEFAULT_SAVE: SaveData = {
   vibration: true,
   visitors: emptyVisitorLog(),
   garden: newGarden(),
+  walk: {},
 };
 
 /** Petals for a step up in the player title. */
@@ -94,6 +96,7 @@ function parseSave(raw: string | null): SaveData {
       vibration: parsed.vibration !== false,
       visitors: readVisitorLog(parsed.visitors),
       garden: readGarden(parsed.garden, petals),
+      walk: readWalkLog(parsed.walk),
     };
     return merged;
   } catch {
@@ -107,7 +110,7 @@ export function freshSave({ isMuted, vibration, controlMode }: SaveData): SaveDa
 }
 
 export const hasProgress = (save: SaveData) =>
-  save.totalPetals > 0 || save.garden.growth > 0 || Object.values(save.highScores).some((score) => score > 0);
+  save.totalPetals > 0 || Object.keys(save.walk).length > 0 || save.garden.growth > 0 || Object.values(save.highScores).some((score) => score > 0);
 
 /** Progress the browser refused to store, and what was stored at that time. */
 let unsaved: { userId: string | null; stored: string | null; data: SaveData } | null = null;

@@ -1,7 +1,8 @@
 import type { GardenState } from './garden';
 import type { VisitorLog } from './visitors';
+import type { WalkLog } from '../walk/log';
 
-export type GameState = 'START' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'GAMEOVER';
+export type GameState = 'START' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'GAMEOVER' | 'WALK';
 
 export type GameMode = 'NORMAL' | 'ENDLESS' | 'STORM';
 
@@ -96,6 +97,7 @@ export interface SaveData {
   vibration: boolean;
   visitors: VisitorLog;
   garden: GardenState;
+  walk: WalkLog;
 }
 
 export interface ActiveBuffs {

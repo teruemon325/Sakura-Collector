@@ -1,4 +1,4 @@
-// お花見さんぽ（試作）: the rules of the walk, free of drawing and sound so tests can play it.
+// お花見さんぽ: the rules of the walk, free of drawing and sound so tests can play it.
 // Distances are pixels, one step is 1/60 s. The path starts at y = 0 and up is negative.
 
 /** Something to stand on: jump up through it, land on top. With `dx` or `dy` it sways around its place. */

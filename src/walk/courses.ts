@@ -1,4 +1,4 @@
-// お花見さんぽ（試作）: where everything stands on each course.
+// お花見さんぽ: where everything stands on each course.
 import { type Course, type Petal, floorAt } from './world';
 
 const line = (x: number, y: number, n: number, gap = 42): Petal[] =>

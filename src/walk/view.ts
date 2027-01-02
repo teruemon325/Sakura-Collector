@@ -1,10 +1,11 @@
-// お花見さんぽ（試作）: everything drawn on the canvas.
+// お花見さんぽ: everything drawn on the canvas.
 import morningUrl from '../assets/images/sakura_bg_morning.webp';
 import nightUrl from '../assets/images/sakura_bg_night.webp';
 import duskUrl from '../assets/images/sakura_bg_sunset.webp';
 import { drawVisitor } from '../game/drawVisitor';
 import { drawBlossom, drawRobot } from '../game/robot';
-import { SKINS } from '../game/types';
+import type { AccessoryId } from '../game/garden';
+import { type SkinDef, SKINS } from '../game/types';
 import type { VisitorId } from '../game/visitors';
 import { ACORN_R, type Course, type Stand, type Walk, floorAt, standAt, windAt, windWay } from './world';
 
@@ -15,26 +16,22 @@ interface Look {
   far: string; sky: string; haze: string;
   hedge: string; grass: string; blade: string; path: string; edge: string;
   blossom: string[]; water: string; deep: string;
-  party: VisitorId[];
 }
 const LOOKS: Record<Course['id'], Look> = {
   MORNING: {
     far: morningUrl, sky: '#cfe9f6', haze: 'rgba(255, 249, 251, 0.34)',
     hedge: '#8fbf78', grass: '#79b661', blade: '#5f9e4b', path: '#efd9b4', edge: '#dcc093',
     blossom: ['#f29dbb', '#f8b5cd', '#fdd0e0', '#ffe3ed'], water: '#86c9e8', deep: '#4f93bd',
-    party: ['CAT', 'RABBIT', 'FROG', 'SHIBA'],
   },
   DUSK: {
     far: duskUrl, sky: '#f9c9a8', haze: 'rgba(255, 240, 228, 0.3)',
     hedge: '#a3a765', grass: '#8d9c55', blade: '#6c7c41', path: '#efc99c', edge: '#d5a675',
     blossom: ['#e98aa2', '#f5a5b2', '#fcc2c0', '#ffdcd0'], water: '#8b93cf', deep: '#5b5f9e',
-    party: ['SQUIRREL', 'DEER', 'SPARROW', 'TANUKI'],
   },
   NIGHT: {
     far: nightUrl, sky: '#232a5c', haze: 'rgba(28, 28, 78, 0.22)',
     hedge: '#3f6470', grass: '#3c6068', blade: '#2c4a55', path: '#a7a8c6', edge: '#7f80a6',
     blossom: ['#b671ac', '#cf8fc0', '#e6b0d3', '#f6d3e6'], water: '#5874c4', deep: '#2b3c86',
-    party: ['OWL', 'FOX', 'MINI_ROBO', 'CAT'],
   },
 };
 /** A steady 0..1 value for each whole number, so the scenery never flickers. */
@@ -65,6 +62,9 @@ export class WalkView {
   private ctx: Ctx;
   private course!: Course;
   private look!: Look;
+  private party: VisitorId[] = [];
+  private skin: SkinDef = SKINS[0];
+  private accessory: AccessoryId | null = null;
   private far!: HTMLImageElement;
   private strip: HTMLCanvasElement | null = null;
   private clump!: HTMLCanvasElement;
@@ -84,8 +84,14 @@ export class WalkView {
     this.ctx = canvas.getContext('2d')!;
   }
 
+  dress(skin: SkinDef, accessory: AccessoryId | null) {
+    this.skin = skin;
+    this.accessory = accessory;
+  }
+
   /** Dress the scenery for a course and go back to its start. */
-  open(course: Course) {
+  open(course: Course, party: VisitorId[]) {
+    this.party = party;
     this.camX = 0;
     this.camY = 0;
     this.bits = [];
@@ -574,7 +580,7 @@ export class WalkView {
     ctx.rotate(walk.hurt ? Math.sin(time * 0.02) * 0.1 : walk.vx * 0.014);
     ctx.scale(walk.facing, 1);
     drawRobot(ctx, {
-      skin: SKINS[0], night: this.course.id === 'NIGHT', time, walk: this.phase, moving, airborne: !walk.grounded, vy: walk.vy, idleMs: this.still,
+      skin: this.skin, accessory: this.accessory, night: this.course.id === 'NIGHT', time, walk: this.phase, moving, airborne: !walk.grounded, vy: walk.vy, idleMs: this.still,
       mood: walk.hurt ? 'HURT' : walk.done ? 'HAPPY' : 'NORMAL', fill: Math.min(1, walk.petals / 60),
     });
     ctx.restore();
@@ -602,7 +608,7 @@ export class WalkView {
     ctx.beginPath();
     ctx.moveTo(x + 50, 18); ctx.lineTo(x + 358, 18);
     ctx.stroke();
-    this.look.party.forEach((id, i) => {
+    this.party.forEach((id, i) => {
       ctx.save();
       ctx.translate(x + SEATS[i], 8 - Math.abs(Math.sin(time * 0.004 + i)) * 4);
       drawVisitor(ctx, id, time + i * 300);

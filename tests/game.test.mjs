@@ -168,7 +168,7 @@ globalThis.localStorage = {
 
 test('existing saves load unchanged under the same key', () => {
   store.set('sakura_collector_save_v2', JSON.stringify(oldSave));
-  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true, visitors: { visits: {}, recent: [], repeats: 0, treats: {}, served: [] }, garden: newGarden(480) });
+  assert.deepEqual(loadSaveData(), { ...oldSave, vibration: true, visitors: { visits: {}, recent: [], repeats: 0, treats: {}, served: [] }, garden: newGarden(480), walk: {} });
 });
 
 test('petals of an abandoned round are kept exactly once and add no score', () => {

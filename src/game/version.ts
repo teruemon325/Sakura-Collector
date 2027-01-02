@@ -8,6 +8,15 @@ export interface Release {
 
 /** Every public update adds an entry at the top; the game shows the first one as its version. */
 export const RELEASES: Release[] = [
+  {
+    version: '1.1',
+    date: '2027-01-02',
+    notes: [
+      '新しいモード「お花見さんぽ」ができたよ。桜並木を歩いて、お花見会場をめざそう！',
+      'コースは、朝の桜並木・夕暮れの川辺・夜桜の石段の3つ。',
+      'さんぽで拾った花びらも、桜の木や さくら屋で使えるよ。',
+    ],
+  },
   { version: '1.0.2', date: '2027-01-01', notes: ['「遊び方」に、ゲームの絵についての案内をのせたよ。'] },
   {
     version: '1.0.1',

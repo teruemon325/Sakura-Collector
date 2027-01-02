@@ -1,9 +1,7 @@
 @import "tailwindcss";
-/* The walk trial is a page of its own and must not change the public styles. */
+/* The walk is styled by its own sheet; words in its code are not utility classes. */
 @source not "./walk";
-@source not "../walk.html";
-@source not "../vite.walk.config.ts";
-@source not "../tests/walk.test.mjs";
+@source not "../tests";
 
 @theme {
   --font-sans: "Plus Jakarta Sans", "Zen Maru Gothic", ui-sans-serif, system-ui, sans-serif;

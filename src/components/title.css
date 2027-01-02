@@ -147,6 +147,10 @@
 }
 .mode-ENDLESS { --accent: #158998; --tint: #cef7f2; }
 .mode-STORM { --accent: #7352c7; --tint: #e6e1ff; }
+
+.mode-WALK { --accent: #2f8a4c; --tint: #dcf5d8; }
+.garden .modes > [role=group] { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; }
+.mode { white-space: nowrap; }
 .mode > svg { color: var(--accent); stroke-width: 3; }
 .mode[aria-pressed=true] {
   background: linear-gradient(white, var(--tint));

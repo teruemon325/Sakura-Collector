@@ -41,7 +41,7 @@ import {
   SkinId,
   UpgradeChoice,
 } from './game/types';
-import { bankPetals, changeSave, isUnsaved, latestSave, loadSaveData, recordGameResult } from './game/storage';
+import { bankPetals, changeSave, isUnsaved, latestSave, loadSaveData, persistSaveData, recordGameResult } from './game/storage';
 import { AccessoryId, applyCare, buyAccessory, buyDecor, buyInk, CareId, DecorId, graft, ResearchId, serveJuice, startResearch, toggleAccessory, toggleDecor, toggleDye, VarietyId, wearSkin } from './game/garden';
 import type { DyePart, InkId } from './game/products';
 import type { VisitorId } from './game/visitors';
@@ -53,6 +53,8 @@ import { GameControls } from './components/GameControls';
 import type { TreeTab } from './components/SakuraTree';
 import { LastResultInfo, ResultScreen } from './components/ResultScreen';
 import { Blossom, Panel, TitleScreen } from './components/TitleScreen';
+import { WalkScreen } from './walk/WalkScreen';
+import { finishWalk, keepWalk } from './walk/log';
 
 const INITIAL_HUD: HudSnapshot = {
   score: 0,
@@ -145,6 +147,8 @@ export default function App() {
     renderGameState(next);
   }, []);
 
+  /** お花見さんぽ is chosen on the title. It has its own screen, so the saved mode stays as it is. */
+  const [walkChosen, setWalkChosen] = useState(false);
   const [startPanel, setStartPanel] = useState<Panel | null>(null);
   const [startTab, setStartTab] = useState<TreeTab>('tree');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
@@ -457,6 +461,14 @@ export default function App() {
     [bankRound, clearWaveBanner, startCountdown]
   );
 
+  const startWalk = () => {
+    bankRound();
+    setStartPanel(null);
+    audioManager.init();
+    audioManager.setFeverMode(false);
+    setGameState('WALK');
+  };
+
   const returnToTitle = (panel: Panel | null = null, tab: TreeTab = 'tree') => {
     setStartPanel(panel);
     setStartTab(tab);
@@ -480,6 +492,7 @@ export default function App() {
   };
 
   const handleSelectMode = (mode: GameMode) => {
+    setWalkChosen(false);
     updateSave((prev) => ({ ...prev, selectedMode: mode }));
   };
 
@@ -583,7 +596,24 @@ export default function App() {
       onJuice={handleJuice}
       onMute={toggleMute}
       onVibration={toggleVibration}
-      onStart={() => startGame()}
+      walkChosen={walkChosen}
+      onWalk={() => setWalkChosen(true)}
+      onStart={() => (walkChosen ? startWalk() : startGame())}
+    />{notice}</>;
+  }
+
+  if (gameState === 'WALK') {
+    return <><WalkScreen
+      save={saveData}
+      onKeep={(walk, petals) => updateSave((prev) => keepWalk(prev, walk, petals))}
+      onGoal={(walk, petals) => {
+        const { save, result } = finishWalk(latestSave(), walk, petals);
+        persistSaveData(save);
+        showSave(save);
+        return result;
+      }}
+      onMute={toggleMute}
+      onTitle={() => returnToTitle()}
     />{notice}</>;
   }
 
